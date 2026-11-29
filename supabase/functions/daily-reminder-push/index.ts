@@ -27,7 +27,8 @@ Deno.serve(async (req) => {
 
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
-  const { data: setting } = await db.from("app_settings").select("value").eq("key", "reminder_days").maybeSingle();
+  const { data: setting, error: settingError } = await db.from("app_settings").select("value").eq("key", "reminder_days").maybeSingle();
+  if (settingError) return json({ error: settingError.message }, 500);
   const days = Math.min(14, Math.max(1, Number(setting?.value ?? 2) || 2));
   const today = istanbulDay(0);
   const until = istanbulDay(days);
@@ -49,17 +50,20 @@ Deno.serve(async (req) => {
     sentIds = new Set((sent ?? []).map((row) => String(row.job_id)));
   }
   const due = active.filter((job) => !sentIds.has(String(job.id)));
-  if (!due.length) return json({ due: 0, days });
+  if (!due.length) return json({ due: 0, days, admins: 0, pushed: 0, removed: 0, inApp: "skipped" });
 
   const { data: admins, error: adminError } = await db
     .from("profiles").select("id").eq("role", "admin").eq("approved", true).or("active.is.null,active.eq.true");
   if (adminError) return json({ error: adminError.message }, 500);
   const adminIds = (admins ?? []).map((admin) => admin.id);
-  if (!adminIds.length) return json({ due: due.length, admins: 0 });
+  if (!adminIds.length) return json({ due: due.length, days, admins: 0, pushed: 0, removed: 0, inApp: "no_active_admins" });
 
-  const title = due.length === 1 ? "Bugün 1 çekim hatırlatması gönderilecek" : `Bugün ${due.length} çekim hatırlatması gönderilecek`;
+  const title = due.length === 1
+    ? "Bugün 1 çekim hatırlatması gönderilecek"
+    : "Bugün " + due.length + " çekim hatırlatması gönderilecek";
   const names = due.slice(0, 3).map((job) => job.title || "İsimsiz iş").join(", ");
-  const body = `${names}${due.length > 3 ? ` ve ${due.length - 3} iş daha` : ""}. Göndermek için dokunun.`;
+  const extra = due.length > 3 ? " ve " + (due.length - 3) + " iş daha" : "";
+  const body = names + extra + ". Göndermek için dokunun.";
   const appUrl = Deno.env.get("APP_URL") ?? "https://ktmedia111-dot.github.io/kt-media-workspace/#/dashboard";
 
   const { error: notifyError } = await db
@@ -67,26 +71,46 @@ Deno.serve(async (req) => {
 
   let pushed = 0;
   let removed = 0;
+  let pushFailed = 0;
+  let pushError: string | undefined;
   const publicKey = Deno.env.get("VAPID_PUBLIC_KEY");
   const privateKey = Deno.env.get("VAPID_PRIVATE_KEY");
-  if (publicKey && privateKey) {
-    webpush.setVapidDetails(Deno.env.get("VAPID_SUBJECT") ?? appUrl, publicKey, privateKey);
-    const { data: subs } = await db.from("push_subscriptions").select("user_id,endpoint,subscription").in("user_id", adminIds);
-    for (const sub of subs ?? []) {
-      try {
-        await webpush.sendNotification(sub.subscription, JSON.stringify({ title, body, url: appUrl, tag: "kt-daily-reminders" }));
-        pushed++;
-      } catch (error) {
-        const code = (error as { statusCode?: number }).statusCode;
-        if (code === 404 || code === 410) {
-          await db.from("push_subscriptions").delete().eq("user_id", sub.user_id).eq("endpoint", sub.endpoint);
-          removed++;
-        } else {
-          console.error("push failed", code, (error as Error).message);
+  if (!publicKey || !privateKey) {
+    pushError = "vapid_keys_missing";
+  } else {
+    try {
+      webpush.setVapidDetails(Deno.env.get("VAPID_SUBJECT") ?? appUrl, publicKey, privateKey);
+      const { data: subs, error: subsError } = await db.from("push_subscriptions").select("user_id,endpoint,subscription").in("user_id", adminIds);
+      if (subsError) {
+        pushError = "subscriptions_query_failed";
+        console.error("push subscriptions query failed", subsError.code);
+      } else {
+        for (const sub of subs ?? []) {
+          try {
+            await webpush.sendNotification(sub.subscription, JSON.stringify({ title, body, url: appUrl, tag: "kt-daily-reminders" }));
+            pushed++;
+          } catch (error) {
+            const code = (error as { statusCode?: number }).statusCode;
+            if (code === 404 || code === 410) {
+              const { error: removeError } = await db.from("push_subscriptions").delete().eq("user_id", sub.user_id).eq("endpoint", sub.endpoint);
+              if (removeError) {
+                pushFailed++;
+                console.error("expired push subscription cleanup failed", removeError.code);
+              } else {
+                removed++;
+              }
+            } else {
+              pushFailed++;
+              console.error("push failed", code ?? "unknown");
+            }
+          }
         }
       }
+    } catch (error) {
+      pushError = "vapid_configuration_invalid";
+      console.error("push configuration failed", (error as Error).name);
     }
   }
 
-  return json({ due: due.length, days, admins: adminIds.length, pushed, removed, inApp: notifyError ? notifyError.message : "ok" });
+  return json({ due: due.length, days, admins: adminIds.length, pushed, removed, pushFailed, ...(pushError ? { pushError } : {}), inApp: notifyError ? notifyError.message : "ok" });
 });

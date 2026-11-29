@@ -1,45 +1,77 @@
 # Sabah hatırlatma bildirimi — kurulum
 
-Her sabah 10:00'da yöneticilerin telefonuna şu bildirim gelir:
-"Bugün 3 çekim hatırlatması gönderilecek". Bildirime dokununca Genel Bakış açılır. Oradaki "WhatsApp — gönderilecekler" kartında her müşteri için **Hatırlat** → **WhatsApp'ta aç** → **Gönder**. Ücretsiz; mesaj senin WhatsApp Business numarandan gider.
+Her gün Türkiye saatiyle 10:00'da yöneticilere çekim hatırlatması gönderilir. Fonksiyon, `app_settings.reminder_days` değerini (varsayılan 2) kullanır; arşivlenmemiş ve `job_messages` tablosunda `kind = 'hatirlat'` kaydı olmayan işleri bulur. Uygulama içi bildirim oluşturur ve kayıtlı yönetici cihazlarına Web Push gönderir. WhatsApp mesajını yönetici uygulamadan kendisi gönderir; ücretli WhatsApp API kullanılmaz.
 
-Uygulama tarafı yayında. Aşağıdaki adımlar Supabase panelinde **bir kez** yapılır (supabase.com → KT Media projesi).
+Proje: `rxqndfcscmzaexbcpdvm` · [KT Media Workspace](https://ktmedia111-dot.github.io/kt-media-workspace/)
 
-## 1. Veritabanı tabloları
-**SQL Editor → New query**, `supabase/migrations/20261130090000_job_messages_and_reminder_settings.sql` dosyasının tamamını yapıştır → **Run**.
-Bundan sonra "gönderildi" işaretleri tüm cihazlarda ortak olur ve "kaç gün önce" ayarı tüm ekip için tek olur (varsayılan 2 gün).
+## 1. Veritabanı
 
-## 2. Bildirim fonksiyonu
-1. **Edge Functions → Deploy a new function → Via Editor**.
-2. Ad: `daily-reminder-push`.
-3. `supabase/functions/daily-reminder-push/index.ts` içeriğini yapıştır → **Deploy**.
-4. Fonksiyonun **Details / Settings** ekranında **Enforce JWT verification** (Verify JWT) seçeneğini **kapat** → kaydet. (Fonksiyonu kendi gizli anahtarı korur.)
+`supabase/migrations/20261130090000_job_messages_and_reminder_settings.sql` zaten uygulanmış olmalı. Bu kurulumu tekrarlarken migration'ı yeniden çalıştırmayın.
 
-## 3. Gizli bilgiler
-**Edge Functions → Secrets** ekranında şu adların olup olmadığına bak:
+## 2. Edge Function
 
-| Ad | Değer |
-|---|---|
-| `VAPID_PUBLIC_KEY` | `BNIDnBKxPqkTTmVODBfKUWS5Nr4sMM4uCCFz_Xd4kAHh2v-2vwTE9XJ-RXnLH8-9fKPvIsqjAfIsKcNpmBxWDQ8` (app.js'teki genel anahtar) |
-| `VAPID_PRIVATE_KEY` | Bu genel anahtarın özel çifti. "Yeni iş atandı" bildirimleri çalıştığına göre `send-job-push` için bir kez girilmiş olmalı; listede farklı bir adla duruyorsa aynı değeri bu adla da ekle. |
-| `CRON_SECRET` | 4. adımda üretilecek |
+CLI ile giriş yapılmamışsa terminalde:
 
-Özel anahtar hiçbir yerde bulunamazsa haber ver: yeni bir anahtar çifti üretip uygulamayı güncelleriz (o durumda herkes "Bu cihazda bildirimleri aç"a bir kez daha basar).
+```sh
+npm exec --yes --package=supabase@latest -- supabase login
+```
 
-## 4. Zamanlayıcı
-**SQL Editor**'de `supabase/cron/daily-reminder-push.sql` dosyasını adım adım çalıştır:
-- **A** eklentileri açar.
-- **B** zamanlayıcı anahtarını üretir (yalnızca bir kez).
-- **C** anahtarı gösterir → bu değeri 3. adımda `CRON_SECRET` olarak gir.
-- **D** her gün 10:00 için zamanlar.
+Supabase Dashboard → Account Settings → Access Tokens bölümünden token oluşturup yalnızca terminaldeki isteme yapıştırın. Token'ı sohbete, SQL Editor'e veya dosyaya koymayın. Girişin başarılı olduğunu doğrulayın:
 
-Hemen denemek için dosyanın sonundaki **TEST** satırlarını çalıştır. Cevapta `"due": ...` görürsün; çekimine 2 gün kalan iş varsa telefona bildirim gelir.
+```sh
+npm exec --yes --package=supabase@latest -- supabase projects list
+```
 
-## 5. Telefonda bildirimi aç
-Uygulamayı aç → sağ üstteki zil → **Bu cihazda bildirimleri aç**.
-iPhone'da önce Safari'de **Paylaş → Ana Ekrana Ekle** ile uygulamayı ana ekrana ekle ve oradan aç (iOS 16.4 ve üstü).
+Fonksiyonu yayınlayın. JWT doğrulaması kapalı olmalı; uç nokta `x-cron-secret` başlığını ayrıca denetler:
+
+```sh
+npm exec --yes --package=supabase@latest -- supabase functions deploy daily-reminder-push --no-verify-jwt --remote=rxqndfcscmzaexbcpdvm
+```
+
+## 3. Push anahtarları ve zamanlayıcı sırrı
+
+Önce yalnızca secret adlarını listeleyin; değerleri görüntülemeyin:
+
+```sh
+npm exec --yes --package=supabase@latest -- supabase secrets list --remote=rxqndfcscmzaexbcpdvm
+```
+
+`VAPID_PUBLIC_KEY` ve `VAPID_PRIVATE_KEY` adları mevcut olmalı. Uygulamadaki genel anahtar `app.js` içinde tanımlıdır. Özel anahtar `send-job-push` fonksiyonunun kullandığı anahtarla aynı olmalıdır.
+
+SQL Editor'de `supabase/cron/daily-reminder-push.sql` dosyasının **A ve B adımlarını** çalıştırın. B adımı `reminder_cron_secret` değerini yalnızca Vault'ta henüz yoksa üretir. Gizli değeri SQL Editor'de seçmeyin veya ekrana yazdırmayın.
+
+Vault değerini terminal belleğinde tutup Edge Function secret'ına aktarın. Aşağıdaki komut çıktıya secret yazdırmaz; terminal iz kaydının kapalı olduğundan emin olun:
+
+```sh
+(
+  set +x
+  set -o pipefail
+  cron_secret="$(npm exec --yes --package=supabase@latest -- supabase db query --remote=rxqndfcscmzaexbcpdvm --output-format json "select decrypted_secret from vault.decrypted_secrets where name = 'reminder_cron_secret';" | python3 -c 'import json,sys; d=json.load(sys.stdin); r=d if isinstance(d,list) else d.get("rows",[]); print(r[0]["decrypted_secret"] if r else "")')"
+  if [ -z "$cron_secret" ]; then echo "Vault sırrı okunamadı; CRON_SECRET ayarlanmadı."; exit 1; fi
+  npm exec --yes --package=supabase@latest -- supabase secrets set "CRON_SECRET=$cron_secret" --remote=rxqndfcscmzaexbcpdvm
+  unset cron_secret
+)
+```
+
+## 4. Cron'u kurma
+
+`supabase/cron/daily-reminder-push.sql` dosyasının **D adımını** SQL Editor'de çalıştırın. Bu adım aynı adlı eski görevi kaldırıp her gün `0 7 * * *` UTC (Türkiye saatiyle 10:00) zamanını kurar. Durumu doğrulayın:
+
+```sql
+select jobname, schedule, active
+from cron.job
+where jobname = 'kt-daily-reminder-push';
+```
+
+## 5. Test
+
+Fonksiyonu başlıksız çağırın; cevap `403` ve `{"error":"forbidden"}` olmalı. Ardından `supabase/cron/daily-reminder-push.sql` içindeki TEST sorgusunu çalıştırıp birkaç saniye sonra `net._http_response` tablosundan sonucu okuyun. JSON'da `due`, `days`, `admins`, `pushed`, `removed` ve `inApp` alanları görünür.
+
+`due = 0` ise gerçek iş kayıtlarını değiştirmeyin. Daha geniş tarih aralığıyla test etmek gerekirse sadece `app_settings.reminder_days` değerini geçici olarak artırın ve ardından önceki değerine geri alın. `inApp` değeri `ok` olmalı. `pushed = 0` aboneliği olmayan yönetici cihazları için normal olabilir; cihazda uygulama zilinden bildirimleri açın. iPhone'da önce Safari → Paylaş → Ana Ekrana Ekle adımını uygulayın.
 
 ## Notlar
-- Bildirim yalnızca **yöneticilere** gider. Gönderilecek hatırlatma yoksa bildirim gelmez.
-- Elle gönderdiğin ya da "Gönderildi say" dediğin hatırlatmalar ertesi sabahki listeye girmez.
-- Saati değiştirmek veya kapatmak için `daily-reminder-push.sql` dosyasının sonundaki satırlar kullanılır.
+
+- Bildirim yalnızca onaylı ve aktif yöneticilere gider.
+- Daha önce `hatirlat` olarak kaydedilmiş işler yinelenmez.
+- Süresi dolmuş (404/410) push abonelikleri temizlenir.
+- Secret değerlerini hiçbir komut çıktısına, dosyaya, sorgu sonucuna veya commit'e eklemeyin.

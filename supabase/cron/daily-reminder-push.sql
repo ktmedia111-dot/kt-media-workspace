@@ -3,15 +3,26 @@
 
 -- ADIM A · Gerekli eklentiler (Database → Extensions ekranından da açılabilir)
 create extension if not exists pg_cron;
-create extension if not exists pg_net;
+create extension if not exists pg_net with schema extensions;
 
--- ADIM B · Zamanlayıcı anahtarını üret ve kasaya (Vault) koy — YALNIZCA BİR KEZ çalıştırın
-select vault.create_secret(encode(extensions.gen_random_bytes(24), 'hex'), 'reminder_cron_secret');
+-- ADIM B · Zamanlayıcı anahtarını yalnızca yoksa üret ve kasaya koy
+do $$
+begin
+  if not exists (select 1 from vault.secrets where name = 'reminder_cron_secret') then
+    perform vault.create_secret(gen_random_uuid()::text, 'reminder_cron_secret');
+  end if;
+end;
+$$;
 
--- ADIM C · Anahtarı görüntüle; bu değeri Edge Functions → Secrets'a CRON_SECRET adıyla girin
-select decrypted_secret from vault.decrypted_secrets where name = 'reminder_cron_secret';
+-- ADIM C · Gizli anahtarı SQL Editor'de görüntülemeyin.
+-- supabase secrets set CRON_SECRET=... adımını, kurulum rehberindeki bellekte kalan
+-- shell değişkeni örneğiyle çalıştırın; hiçbir dosyaya veya çıktıya yazmayın.
 
--- ADIM D · Her gün 07:00 UTC = 10:00 Türkiye saatinde çalıştır
+-- ADIM D · Aynı adlı eski görev varsa kaldır; sonra her gün 07:00 UTC = 10:00 Türkiye'de kur
+select cron.unschedule(jobid)
+from cron.job
+where jobname = 'kt-daily-reminder-push';
+
 select cron.schedule(
   'kt-daily-reminder-push',
   '0 7 * * *',
