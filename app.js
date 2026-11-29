@@ -127,7 +127,7 @@
       await markNotificationRead(item.dataset.notificationId);
       $("#notificationPanel").classList.add("hidden");
       if (item.dataset.jobId) await focusJob(item.dataset.jobId);
-      else await go("jobs");
+      else await go("dashboard");
     });
 
     $("#notificationMarkAll").addEventListener("click", markAllNotificationsRead);
@@ -454,7 +454,19 @@
     }
   };
 
-  const remindDays = () => Number(store.get("remindDays", 3)) || 3;
+  // Ortak kayıt (Supabase job_messages / app_settings). Tablolar yoksa bu cihazdaki kayıt kullanılır.
+  let sharedMessages = null;
+  let sharedDays = null;
+  async function loadMessagingState() {
+    const [messages, setting] = await Promise.all([
+      client.from("job_messages").select("job_id,kind,sent_at"),
+      client.from("app_settings").select("value").eq("key", "reminder_days").maybeSingle()
+    ]);
+    sharedMessages = messages.error ? null : Object.fromEntries((messages.data || []).map(row => [row.kind + ":" + row.job_id, String(row.sent_at).slice(0, 10)]));
+    sharedDays = setting.error || !setting.data ? null : (Number(setting.data.value) || null);
+  }
+
+  const remindDays = () => sharedDays || Number(store.get("remindDays", 2)) || 2;
 
   // 0532 123 45 67 · +90 532 ... · 532 ... → 90532...; geçersizse boş döner
   function waPhone(raw) {
@@ -466,8 +478,19 @@
     return digits.length >= 11 && digits.length <= 15 ? digits : "";
   }
 
-  const waSentAt = (kind, id) => store.get("wa", {})[kind + ":" + id] || "";
-  function markWaSent(kind, id, sent = true) {
+  const waSentAt = (kind, id) => (sharedMessages && sharedMessages[kind + ":" + id]) || store.get("wa", {})[kind + ":" + id] || "";
+  async function markWaSent(kind, id, sent = true) {
+    const key = kind + ":" + id;
+    if (sharedMessages) {
+      const { error } = sent
+        ? await client.from("job_messages").upsert({ job_id: Number(id), kind, sent_at: new Date().toISOString(), sent_by: user.id }, { onConflict: "job_id,kind" })
+        : await client.from("job_messages").delete().eq("job_id", Number(id)).eq("kind", kind);
+      if (!error) {
+        if (sent) sharedMessages[key] = todayString(); else delete sharedMessages[key];
+      } else {
+        toast("Ortak listeye yazılamadı, bu cihazda işaretlendi: " + error.message);
+      }
+    }
     const all = store.get("wa", {});
     if (sent) all[kind + ":" + id] = todayString(); else delete all[kind + ":" + id];
     store.set("wa", all);
@@ -486,7 +509,7 @@
 
   function waBtn(id, kind, label, amount) {
     const sent = waSentAt(kind, id);
-    return `<button class="btn wa sm" type="button" data-wa="${escapeHTML(id)}" data-kind="${kind}"${amount ? ` data-amount="${Number(amount)}"` : ""} title="${sent ? "Bu cihazdan gönderildi" : WA_KINDS[kind]}"><svg><use href="#i-wa"/></svg>${escapeHTML(label)}${sent ? " ✓" : ""}</button>`;
+    return `<button class="btn wa sm" type="button" data-wa="${escapeHTML(id)}" data-kind="${kind}"${amount ? ` data-amount="${Number(amount)}"` : ""} title="${sent ? "Gönderildi" : WA_KINDS[kind]}"><svg><use href="#i-wa"/></svg>${escapeHTML(label)}${sent ? " ✓" : ""}</button>`;
   }
 
   function refreshWaViews(id) {
@@ -506,7 +529,7 @@
     const dialog = $("#waDialog");
     dialog.innerHTML = `
       <div class="modal-head"><div><h3>${escapeHTML(WA_KINDS[kind])}</h3><p class="subtle">${escapeHTML(job.title || "İş")}</p></div><button class="icon-btn x" type="button" data-wa-close aria-label="Kapat">✕</button></div>
-      <p class="wa-to">${escapeHTML(to)}${sent ? ` · Bu cihazdan ${formatDate(sent)} tarihinde gönderildi.` : ""}</p>
+      <p class="wa-to">${escapeHTML(to)}${sent ? ` · ${formatDate(sent)} tarihinde gönderildi.` : ""}</p>
       <textarea class="wa-preview" id="waText" rows="9" aria-label="Mesaj metni">${escapeHTML(waText(kind, job, amount))}</textarea>
       <p class="subtle">Metni göndermeden önce burada düzenleyebilirsiniz.</p>
       <div class="wa-actions">
@@ -516,16 +539,16 @@
       </div>`;
     const close = () => dialog.close();
     dialog.querySelectorAll("[data-wa-close]").forEach(button => button.addEventListener("click", close));
-    dialog.querySelector("[data-wa-open]").addEventListener("click", () => {
+    dialog.querySelector("[data-wa-open]").addEventListener("click", async () => {
       const text = dialog.querySelector("#waText").value;
       window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, "_blank", "noopener");
-      markWaSent(kind, id);
+      await markWaSent(kind, id);
       close();
       refreshWaViews(id);
     });
-    dialog.querySelector("[data-wa-mark]").addEventListener("click", event => {
+    dialog.querySelector("[data-wa-mark]").addEventListener("click", async event => {
       const sentNow = event.currentTarget.dataset.waMark === "1";
-      markWaSent(kind, id, sentNow);
+      await markWaSent(kind, id, sentNow);
       close();
       refreshWaViews(id);
       toast(sentNow ? "Gönderildi olarak işaretlendi." : "Gönderilmedi olarak işaretlendi.");
@@ -550,8 +573,10 @@
     return `
       <section class="panel wa-card">
         <div class="panel-heading">
-          <div><h3>WhatsApp — gönderilecekler</h3><small class="muted">Gönderilenler bu cihazda işaretlenir.</small></div>
-          <label class="wa-days">Hatırlatma<select id="remindDaysSelect">${[1, 2, 3, 5, 7].map(n => `<option value="${n}" ${n === days ? "selected" : ""}>${n} gün önce</option>`).join("")}</select></label>
+          <div><h3>WhatsApp — gönderilecekler</h3><small class="muted">${sharedMessages ? "Her sabah 10:00'da yöneticilere bildirim gelir. Gönderilenler tüm cihazlarda işaretlenir." : "Gönderilenler bu cihazda işaretlenir."}</small></div>
+          ${isAdmin() || sharedDays === null
+            ? `<label class="wa-days">Hatırlatma<select id="remindDaysSelect">${[1, 2, 3, 5, 7].map(n => `<option value="${n}" ${n === days ? "selected" : ""}>${n} gün önce</option>`).join("")}</select></label>`
+            : `<span class="wa-days">Hatırlatma: ${days} gün önce</span>`}
         </div>
         ${due.length ? `<h4>Çekim hatırlatması · ${days} gün içinde</h4><div class="list">${due.map(job => row(job, "hatirlat", "Hatırlat")).join("")}</div>` : ""}
         ${ready.length ? `<h4>Teslime hazır</h4><div class="list">${ready.map(job => row(job, "teslim", "Bildir")).join("")}</div>` : ""}
@@ -1317,6 +1342,7 @@
     let html = "";
 
     if (page === "dashboard") {
+      try { await loadMessagingState(); } catch (error) { console.error("Mesaj kayıtları yüklenemedi:", error); }
       try { await loadUrgentTasks(); html = renderDashboard(); }
       catch (error) { html = renderDashboard() + `<section class="panel">Acil yapılacaklar yüklenemedi: ${escapeHTML(error.message)}. Veritabanı SQL kurulumunu kontrol edin.</section>`; }
     }
@@ -1453,6 +1479,7 @@
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("./service-worker.js").catch(console.error);
     await loadTeamMembers();
     await loadJobs();
+    try { await loadMessagingState(); } catch (error) { console.error("Mesaj kayıtları yüklenemedi:", error); }
     mountNotificationUI();
     await loadNotifications();
     subscribeToNotifications();
@@ -1762,8 +1789,14 @@
       });
     });
 
-    $("#remindDaysSelect")?.addEventListener("change", event => {
-      store.set("remindDays", Number(event.target.value));
+    $("#remindDaysSelect")?.addEventListener("change", async event => {
+      const value = Number(event.target.value);
+      store.set("remindDays", value);
+      if (sharedDays !== null && isAdmin()) {
+        const { error } = await client.from("app_settings").upsert({ key: "reminder_days", value, updated_at: new Date().toISOString() }, { onConflict: "key" });
+        if (error) toast("Ayar kaydedilemedi: " + error.message);
+        else { sharedDays = value; toast(`Hatırlatma ${value} gün önceye ayarlandı (tüm ekip için).`); }
+      }
       render();
     });
 
