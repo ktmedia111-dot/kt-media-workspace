@@ -30,28 +30,13 @@ npm exec --yes --package=supabase@latest -- supabase functions deploy daily-remi
 
 ## 3. Push anahtarları ve zamanlayıcı sırrı
 
-Önce yalnızca secret adlarını listeleyin; değerleri görüntülemeyin:
-
-```sh
-npm exec --yes --package=supabase@latest -- supabase secrets list --remote=rxqndfcscmzaexbcpdvm
-```
+Supabase → **Edge Functions → Secrets** ekranında secret adlarını kontrol edin. Mevcut değerleri açmayın.
 
 `VAPID_PUBLIC_KEY` ve `VAPID_PRIVATE_KEY` adları mevcut olmalı. Uygulamadaki genel anahtar `app.js` içinde tanımlıdır. Özel anahtar `send-job-push` fonksiyonunun kullandığı anahtarla aynı olmalıdır.
 
-SQL Editor'de `supabase/cron/daily-reminder-push.sql` dosyasının **A ve B adımlarını** çalıştırın. B adımı `reminder_cron_secret` değerini yalnızca Vault'ta henüz yoksa üretir. Gizli değeri SQL Editor'de seçmeyin veya ekrana yazdırmayın.
+SQL Editor'de `supabase/cron/daily-reminder-push.sql` dosyasının **A ve B adımlarını** çalıştırın. B adımı `reminder_cron_secret` değerini yalnızca Vault'ta henüz yoksa üretir.
 
-Vault değerini terminal belleğinde tutup Edge Function secret'ına aktarın. Aşağıdaki komut çıktıya secret yazdırmaz; terminal iz kaydının kapalı olduğundan emin olun:
-
-```sh
-(
-  set +x
-  set -o pipefail
-  cron_secret="$(npm exec --yes --package=supabase@latest -- supabase db query --remote=rxqndfcscmzaexbcpdvm --output json "select decrypted_secret from vault.decrypted_secrets where name = 'reminder_cron_secret';" | python3 -c 'import json,sys; d=json.load(sys.stdin); r=d if isinstance(d,list) else d.get("rows",[]); print(r[0]["decrypted_secret"] if r else "")')"
-  if [ -z "$cron_secret" ]; then echo "Vault sırrı okunamadı; CRON_SECRET ayarlanmadı."; exit 1; fi
-  npm exec --yes --package=supabase@latest -- supabase secrets set "CRON_SECRET=$cron_secret" --remote=rxqndfcscmzaexbcpdvm
-  unset cron_secret
-)
-```
+Vault'taki sırrı **Edge Functions → Secrets** ekranında `CRON_SECRET` adıyla kaydedin. Supabase CLI'nin `db query --remote=<project-ref>` komutu kısıtlı bir SQL rolü kullanır ve Vault şifresini çözmeye yetmeyebilir. Dashboard SQL Editor'de `select decrypted_secret from vault.decrypted_secrets where name = 'reminder_cron_secret';` sorgusunu çalıştırıp değeri kopyalamak, değeri SQL Editor'de geçici olarak gösterir. Bu yolu yalnızca bu görünürlüğü kabul ediyorsanız kullanın; değeri doğrudan Supabase secret alanına yapıştırın, sohbete veya başka bir çıktıya taşımayın. Alternatif olarak veritabanı parolasına sahipseniz doğrudan PostgreSQL bağlantısıyla shell belleğinde aktarın.
 
 ## 4. Cron'u kurma
 

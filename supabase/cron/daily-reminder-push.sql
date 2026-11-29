@@ -14,9 +14,9 @@ begin
 end;
 $$;
 
--- ADIM C · Gizli anahtarı SQL Editor'de görüntülemeyin.
--- supabase secrets set CRON_SECRET=... adımını, kurulum rehberindeki bellekte kalan
--- shell değişkeni örneğiyle çalıştırın; hiçbir dosyaya veya çıktıya yazmayın.
+-- ADIM C · Değeri log'a, commit'e veya sohbete yazmayın.
+-- `supabase db query --remote=<project-ref>` kısıtlı bir SQL rolü kullanır ve
+-- Vault değerini çözmeye yetmeyebilir. Aktarım seçenekleri için kurulum rehberine bakın.
 
 -- ADIM D · Aynı adlı eski görev varsa kaldır; sonra her gün 07:00 UTC = 10:00 Türkiye'de kur
 select cron.unschedule(jobid)
