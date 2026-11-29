@@ -58,6 +58,7 @@
     dashboard: "Genel Bakış",
     calendar: "Takvim",
     jobs: "Çekim İşleri",
+    production: "Prodüksiyon Merkezi",
     editing: "Montaj Süreci",
     delivery: "Teslim Takibi",
     archive: "Arşiv",
@@ -65,6 +66,15 @@
     team: "Ekip Yönetimi",
     finance: "Finans"
   };
+
+  const jobStatuses = [
+    "Planlandı",
+    "Çekim Tamamlandı",
+    "Montajda",
+    "Kontrolde",
+    "Teslime Hazır",
+    "Teslim Edildi"
+  ];
 
   const escapeHTML = (value) =>
     String(value ?? "").replace(/[&<>"']/g, (char) => ({
@@ -76,7 +86,7 @@
     })[char]);
 
   const isAdmin = () =>
-    profile?.role === "admin" && profile?.approved === true;
+    profile?.role === "admin" && profile?.approved === true && profile?.active !== false;
 
   function toast(message) {
     const el = $("#toast");
@@ -302,31 +312,16 @@
     return "neutral";
   }
 
-  function hiddenJobIds() {
-    try {
-      const saved = JSON.parse(localStorage.getItem(`kt-media-hidden-jobs:${user?.id || "anonymous"}`) || "[]");
-      return Array.isArray(saved) ? saved.map(String) : [];
-    } catch (_) {
-      return [];
-    }
-  }
-
-  function saveHiddenJobIds(ids) {
-    try {
-      localStorage.setItem(`kt-media-hidden-jobs:${user?.id || "anonymous"}`, JSON.stringify([...new Set(ids.map(String))]));
-      return true;
-    } catch (_) {
-      toast("Gizleme tercihi bu tarayıcıda saklanamadı.");
-      return false;
-    }
-  }
-
-  function isJobHidden(job) {
-    return hiddenJobIds().includes(String(job.id));
-  }
-
   function isJobDelivered(job) {
-    return job.status === "Teslim Edildi";
+    return typeof job.delivery_completed === "boolean"
+      ? job.delivery_completed
+      : job.status === "Teslim Edildi";
+  }
+
+  function isJobArchived(job) {
+    return typeof job.is_archived === "boolean"
+      ? job.is_archived
+      : isJobDelivered(job);
   }
 
   function byShootDate(list) {
@@ -334,21 +329,29 @@
   }
 
   function visibleJobs() {
-    return byShootDate(jobs.filter(job => !isJobDelivered(job) && !isJobHidden(job)));
+    return byShootDate(jobs.filter(job => !isJobArchived(job)));
   }
 
   function archivedJobs() {
-    return byShootDate(jobs.filter(job => isJobDelivered(job) || isJobHidden(job)));
+    return byShootDate(jobs.filter(isJobArchived));
   }
 
   async function toggleDeliveryStatus(id, delivered) {
     if (!isAdmin()) return toast("Teslim durumunu değiştirmek için yönetici yetkisi gerekiyor.");
     const job = jobs.find(item => String(item.id) === String(id));
     if (!job) return toast("İş kaydı bulunamadı.");
-    const nextStatus = delivered ? "Teslim Edildi" : "Teslime Hazır";
-    if (!confirm(`\"${job.title}\" işi \"${nextStatus}\" olarak işaretlensin mi?`)) return;
+    if (delivered && job.status !== "Teslime Hazır") {
+      return toast("Teslim edildi olarak işaretlemeden önce iş aşamasını ‘Teslime Hazır’ yapın.");
+    }
+    const nextStatus = delivered ? "Teslim Edildi" : "Teslim Edilmedi";
+    if (!confirm(`\"${job.title}\" teslim durumu \"${nextStatus}\" olarak işaretlensin mi?`)) return;
 
-    const { error } = await client.from("jobs").update({ status: nextStatus }).eq("id", id);
+    const update = { delivery_completed: delivered };
+    if (delivered) update.is_archived = true;
+    if (!delivered && job.status === "Teslim Edildi") {
+      Object.assign(update, { status: "Teslime Hazır", is_archived: false });
+    }
+    const { error } = await client.from("jobs").update(update).eq("id", id);
     if (error) return toast("Teslim durumu güncellenemedi: " + error.message);
 
     await loadJobs();
@@ -357,28 +360,23 @@
   }
 
   async function hideJob(id) {
-    const saved = hiddenJobIds();
-    if (saveHiddenJobIds([...saved, String(id)])) {
-      await render();
-      toast("İş Arşiv bölümüne taşındı. Finans bilgileri korunuyor.");
-    }
+    if (!isAdmin()) return toast("İşi Arşive taşımak için yönetici yetkisi gerekiyor.");
+    const { error } = await client.from("jobs").update({ is_archived: true }).eq("id", id);
+    if (error) return toast("İş Arşive taşınamadı: " + error.message);
+    await loadJobs();
+    await render();
+    toast("İş Arşive taşındı. Finans ve harddisk kayıtları korundu.");
   }
 
   async function restoreJob(id) {
+    if (!isAdmin()) return toast("İşi Arşivden çıkarmak için yönetici yetkisi gerekiyor.");
     const job = jobs.find(item => String(item.id) === String(id));
     if (!job) return toast("İş kaydı bulunamadı.");
+    if (!confirm(`\"${job.title}\" işi Arşivden çıkarılıp ana ekranda gösterilsin mi?`)) return;
+    const { error } = await client.from("jobs").update({ is_archived: false }).eq("id", id);
+    if (error) return toast("İş Arşivden çıkarılamadı: " + error.message);
 
-    if (isJobDelivered(job)) {
-      if (!isAdmin()) return toast("Teslim edilmiş işi geri almak için yönetici yetkisi gerekiyor.");
-      if (!confirm(`\"${job.title}\" işi Arşivden çıkarılıp \"Teslime Hazır\" yapılsın mı?`)) return;
-      const { error } = await client.from("jobs").update({ status: "Teslime Hazır" }).eq("id", id);
-      if (error) return toast("İş Arşivden çıkarılamadı: " + error.message);
-      await loadJobs();
-    }
-
-    const next = hiddenJobIds().filter(hiddenId => hiddenId !== String(id));
-    if (!saveHiddenJobIds(next)) return;
-
+    await loadJobs();
     await render();
     toast("İş ana ekrana geri alındı.");
   }
@@ -454,7 +452,7 @@
           <tbody>
             ${list.map(job => `
               <tr id="job-row-${escapeHTML(job.id)}" data-job-row="${escapeHTML(job.id)}">
-                <td><b>${escapeHTML(job.title)}</b></td>
+                <td class="job-title-cell"><b>${escapeHTML(job.title)}</b></td>
                 <td>${escapeHTML(job.job_type)}</td>
                 <td>${formatDate(job.work_date)}</td>
                 <td>${formatDate(job.delivery_date)}</td>
@@ -465,9 +463,9 @@
                     ${escapeHTML(job.status)}
                   </span>
                 </td>
-                ${showDelivery ? `<td><span class="delivery-state ${isJobDelivered(job) ? "delivered" : "pending"}">${isJobDelivered(job) ? "Teslim Edildi" : "Teslim Edilmedi"}</span>${isAdmin() ? `<button class="btn ghost row-action" type="button" data-delivery-toggle="${escapeHTML(job.id)}" data-delivered="${!isJobDelivered(job)}">${isJobDelivered(job) ? "Teslim edilmedi yap" : "Teslim edildi işaretle"}</button>` : ""}</td>` : ""}
+                ${showDelivery ? `<td><span class="delivery-state ${isJobDelivered(job) ? "delivered" : "pending"}">${isJobDelivered(job) ? "Teslim Edildi" : "Teslim Edilmedi"}</span>${isAdmin() && (isJobDelivered(job) || job.status === "Teslime Hazır") ? `<button class="btn ghost row-action" type="button" data-delivery-toggle="${escapeHTML(job.id)}" data-delivered="${!isJobDelivered(job)}">${isJobDelivered(job) ? "Teslim edilmedi yap" : "Teslim edildi işaretle"}</button>` : isAdmin() ? `<small class="delivery-hint">Önce aşamayı “Teslime Hazır” yapın.</small>` : ""}</td>` : ""}
                 <td><button class="btn ghost" type="button" data-job-detail="${escapeHTML(job.id)}">İş detayları</button></td>
-                ${showVisibility ? `<td>${archived ? `<button class="btn ghost row-action" type="button" data-restore-job="${escapeHTML(job.id)}">Ana ekrana al</button>` : `<button class="btn ghost row-action" type="button" data-hide-job="${escapeHTML(job.id)}">Gizle</button>`}</td>` : ""}
+                ${showVisibility ? `<td>${isAdmin() ? archived ? `<button class="btn ghost row-action" type="button" data-restore-job="${escapeHTML(job.id)}">Ana ekrana al</button>` : `<button class="btn ghost row-action" type="button" data-hide-job="${escapeHTML(job.id)}">Gizle</button>` : `<span class="muted">${archived ? "Arşivde" : "Ana ekranda"}</span>`}</td>` : ""}
                 ${isAdmin() ? `
                   <td>
                     <button class="btn ghost" data-status="${job.id}">
@@ -692,6 +690,9 @@
   function renderDashboard() {
     const today = todayString();
     const active = visibleJobs();
+    const pastPlanned = active.filter(job =>
+      job.status === "Planlandı" && job.work_date && job.work_date < today
+    );
     const shoots = active.filter(j =>
       j.work_date === today
     );
@@ -715,6 +716,8 @@
         ${stat("Bugünkü çekim", shoots.length, "Bugün planlanan", "▦")}
         ${stat("Montajda", editing.length, "Kurgu aşamasındaki işler", "◫")}
       </div>
+
+      ${pastPlanned.length ? `<section class="past-shoot-warning" role="status"><div><b>${pastPlanned.length} işin çekim tarihi geçmiş, aşaması hâlâ “Planlandı”.</b><p>İş aşamalarını kontrol edin; kayıtlar otomatik değiştirilmedi.</p></div><button class="btn" type="button" data-goto="production">İşleri incele</button></section>` : ""}
 
       ${renderUrgentTasks()}
 
@@ -763,7 +766,7 @@
 
     for (let day = 1; day <= days; day++) {
       const date = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-      const dayJobs = jobs.filter(j => j.work_date === date);
+      const dayJobs = jobs.filter(j => !isJobArchived(j) && j.work_date === date);
 
       cells += `
         <div class="calendar-cell">
@@ -794,11 +797,116 @@
       </section>
       <section class="panel">
         <h3>Yaklaşan çekimler</h3>
-        ${jobRows([...jobs].sort((a,b) =>
-          (a.work_date || "").localeCompare(b.work_date || "")
-        ))}
+        ${jobRows(visibleJobs())}
       </section>
     `;
+  }
+
+  function renderProductionCenter() {
+    const active = visibleJobs();
+    const today = todayString();
+    const pastPlanned = active.filter(job => job.status === "Planlandı" && job.work_date < today).length;
+    const overdue = active.filter(job => !isJobDelivered(job) && job.delivery_date && job.delivery_date < today).length;
+    const stages = ["Planlandı", "Çekim Tamamlandı", "Montajda", "Kontrolde", "Teslime Hazır", "Teslim Edildi"];
+    const rows = byShootDate(active);
+    return `
+      <div class="section-heading">
+        <div><h2>Prodüksiyon Merkezi</h2><p class="muted">Çekimden teslimata kadar açık işleri tek listeden yönetin.</p></div>
+        <button class="btn primary" id="productionNewJob">＋ Yeni İş</button>
+      </div>
+      <div class="production-summary">
+        <div><b>${active.length}</b><span>Açık iş</span></div>
+        <div><b>${active.filter(job => job.status === "Montajda").length}</b><span>Montajda</span></div>
+        <div><b>${active.filter(job => job.status === "Kontrolde").length}</b><span>Kontrolde</span></div>
+        <div><b>${active.filter(job => job.status === "Teslime Hazır").length}</b><span>Teslime hazır</span></div>
+        <div class="late"><b>${overdue}</b><span>Geciken teslim</span></div>
+      </div>
+      ${pastPlanned ? `<section class="past-shoot-warning production-warning"><div><b>${pastPlanned} işin çekim tarihi geçmiş, aşaması hâlâ “Planlandı”.</b><p>Bu kayıtların durumunu gözden geçirin.</p></div></section>` : ""}
+      <section class="panel production-panel">
+        <div class="production-filters">
+          <input id="productionSearch" placeholder="İş, müşteri, lokasyon veya ekip ara...">
+          <select id="productionStage"><option value="">Tüm aşamalar</option>${stages.map(stage => `<option>${stage}</option>`).join("")}</select>
+          <select id="productionDue"><option value="">Tüm teslimatlar</option><option value="overdue">Gecikenler</option><option value="upcoming">Önümüzdeki 3 gün</option></select>
+          <select id="productionShoot"><option value="">Tüm çekim tarihleri</option><option value="past-planned">Geçmiş çekim · planlandı</option></select>
+        </div>
+        <p class="production-count" id="productionCount">${rows.length} iş listeleniyor</p>
+        <div class="table-wrap"><table class="data-table production-table"><thead><tr><th>İş / Müşteri</th><th>Çekim tarihi</th><th>Ekip</th><th>Aşama</th><th>Teslim durumu</th><th>Teslim tarihi</th><th>Detay</th></tr></thead><tbody id="productionRows">${productionTableRows(rows)}</tbody></table></div>
+      </section>
+      <div id="productionDetail"></div>`;
+  }
+
+  function productionTableRows(list) {
+    if (!list.length) return `<tr><td colspan="7"><div class="empty">Bu filtreye uygun iş bulunamadı.</div></td></tr>`;
+    return list.map(job => {
+      const late = !isJobDelivered(job) && job.delivery_date && job.delivery_date < todayString();
+      return `<tr><td><b>${escapeHTML(job.title || "İsimsiz iş")}</b><small class="production-sub">${escapeHTML(job.job_type || "İş")}${job.location ? " · " + escapeHTML(job.location) : ""}</small></td><td>${formatDate(job.work_date)}</td><td>${job.assigned_to ? job.assigned_to.split(",").map(name => `<span class="assignment-chip">${escapeHTML(name.trim())}</span>`).join(" ") : `<span class="muted">Atanmadı</span>`}</td><td><span class="status ${statusClass(job.status)}">${escapeHTML(job.status || "Durum yok")}</span></td><td><span class="delivery-state ${isJobDelivered(job) ? "delivered" : "pending"}">${isJobDelivered(job) ? "Teslim Edildi" : "Teslim Edilmedi"}</span></td><td>${late ? `<b class="production-late">Gecikti · </b>` : ""}${formatDate(job.delivery_date)}</td><td><button class="btn ghost" type="button" data-production-detail="${escapeHTML(job.id)}">İşi Aç</button></td></tr>`;
+    }).join("");
+  }
+
+  function productionDetailHTML(job) {
+    return `<section class="panel production-detail"><div class="section-heading"><div><h3>${escapeHTML(job.title)}</h3><p class="muted">İş aşaması ve teslim durumu</p></div><button class="btn ghost" type="button" id="closeProductionDetail">Kapat</button></div>
+      <div class="production-detail-grid">
+        <div><small>İş türü</small><b>${escapeHTML(job.job_type || "-")}</b></div><div><small>Çekim tarihi</small><b>${formatDate(job.work_date)}</b></div><div><small>Planlanan teslim</small><b>${formatDate(job.delivery_date)}</b></div>
+        <div><small>Lokasyon</small><b>${escapeHTML(job.location || "-")}</b></div><div><small>Atanan ekip</small><b>${escapeHTML(job.assigned_to || "Atanmadı")}</b></div><div><small>Teslim durumu</small><b>${isJobDelivered(job) ? "Teslim Edildi" : "Teslim Edilmedi"}</b></div>
+      </div><div class="production-notes"><small>İş notları</small><p>${escapeHTML(job.notes || "Henüz not eklenmemiş.")}</p></div>
+      ${isAdmin() ? `<div class="production-status-edit"><label for="productionStatusSelect">İş aşamasını değiştir</label><select id="productionStatusSelect">${jobStatuses.map(stage => `<option value="${stage}" ${job.status === stage ? "selected" : ""}>${stage}</option>`).join("")}</select><button class="btn primary" id="saveProductionStatus" data-job-id="${escapeHTML(job.id)}">Aşamayı Kaydet</button></div>` : ""}
+      <p class="muted production-hint">İş bedeli ve ödeme bilgileri bu ekranda gösterilmez.</p></section>`;
+  }
+
+  function bindProductionCenter() {
+    const apply = () => {
+      const query = (document.getElementById("productionSearch")?.value || "").toLocaleLowerCase("tr-TR");
+      const stage = document.getElementById("productionStage")?.value || "";
+      const due = document.getElementById("productionDue")?.value || "";
+      const shoot = document.getElementById("productionShoot")?.value || "";
+      const today = todayString();
+      const filtered = visibleJobs().filter(job => {
+        const searchText = [job.title, job.job_type, job.location, job.assigned_to, job.customer_phone, job.customer_email].join(" ").toLocaleLowerCase("tr-TR");
+        if (query && !searchText.includes(query)) return false;
+        if (stage && job.status !== stage) return false;
+        if (shoot === "past-planned" && !(job.status === "Planlandı" && job.work_date && job.work_date < today)) return false;
+        if (due === "overdue" && !(job.delivery_date && job.delivery_date < today && !isJobDelivered(job))) return false;
+        if (due === "upcoming") {
+          const days = job.delivery_date ? Math.round((new Date(job.delivery_date + "T12:00:00") - new Date(today + "T12:00:00")) / 86400000) : 999;
+          if (isJobDelivered(job) || days < 0 || days > 3) return false;
+        }
+        return true;
+      });
+      document.getElementById("productionRows").innerHTML = productionTableRows(filtered);
+      document.getElementById("productionCount").textContent = `${filtered.length} iş listeleniyor`;
+      bindProductionRows();
+    };
+    ["productionSearch", "productionStage", "productionDue", "productionShoot"].forEach(id => {
+      const element = document.getElementById(id);
+      element?.addEventListener(id === "productionSearch" ? "input" : "change", apply);
+    });
+    document.getElementById("productionNewJob")?.addEventListener("click", openJobDialog);
+    bindProductionRows();
+  }
+
+  function bindProductionRows() {
+    document.querySelectorAll("[data-production-detail]").forEach(button => button.addEventListener("click", () => {
+      const job = jobs.find(item => String(item.id) === String(button.dataset.productionDetail));
+      const panel = document.getElementById("productionDetail");
+      if (!job || !panel) return;
+      panel.innerHTML = productionDetailHTML(job);
+      document.getElementById("closeProductionDetail")?.addEventListener("click", () => panel.replaceChildren());
+      document.getElementById("saveProductionStatus")?.addEventListener("click", async event => {
+        if (!isAdmin()) return;
+        const id = event.currentTarget.dataset.jobId;
+        const status = document.getElementById("productionStatusSelect")?.value;
+        const currentJob = jobs.find(item => String(item.id) === String(id));
+        const update = { status };
+        if (status === "Teslim Edildi") Object.assign(update, { delivery_completed: true, is_archived: true });
+        else if (currentJob?.status === "Teslim Edildi") Object.assign(update, { delivery_completed: false, is_archived: false });
+        const { error } = await client.from("jobs").update(update).eq("id", id);
+        if (error) return toast("Aşama güncellenemedi: " + error.message);
+        await loadJobs();
+        await render();
+        toast("İş aşaması güncellendi.");
+      });
+      panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }));
   }
 
   function renderJobs() {
@@ -834,7 +942,7 @@
         ${stat("Gizlenen", hiddenCount, "Teslim bekleyen işler", "◌")}
       </div>
       ${jobRows(archived, { showDelivery: true, showVisibility: true, archived: true })}
-      <p class="archive-note">“Gizle” tercihi bu kullanıcı ve tarayıcı için saklanır. Teslim edilen işler ekip genelinde Arşivde görünür.</p>
+      <p class="archive-note">Arşiv durumu ekip genelinde saklanır. İş kaydı silinmediği için finans ve harddisk bağlantıları korunur.</p>
     `;
   }
 
@@ -859,7 +967,7 @@
         if (row.job_id) paidByJob[String(row.job_id)] = (paidByJob[String(row.job_id)] || 0) + Number(row.amount || 0);
       });
 
-      const headers = ["İş Numarası","Müşteri / İş Adı","Telefon","E-posta","İş Türü","Çekim Tarihi","Lokasyon","Çekim / Operasyon Sorumlusu","İş Bedeli (TL)","Alınan Ödeme / Kapora (TL)","Kalan Tutar (TL)","İş Durumu","Teslim Tarihi","Notlar"];
+      const headers = ["İş Numarası","Müşteri / İş Adı","Telefon","E-posta","İş Türü","Çekim Tarihi","Lokasyon","Çekim / Operasyon Sorumlusu","İş Bedeli (TL)","Alınan Ödeme / Kapora (TL)","Kalan Tutar (TL)","İş Durumu","Teslim Durumu","Arşiv Durumu","Teslim Tarihi","Notlar"];
       const rows = [...jobs].sort((a,b) => (a.work_date || "").localeCompare(b.work_date || "")).map(job => {
         const fee = fees[String(job.id)] || 0;
         const paid = paidByJob[String(job.id)] || 0;
@@ -867,7 +975,8 @@
           job.id, job.title || "", job.customer_phone || "", job.customer_email || "",
           job.job_type || "", job.work_date || "", job.location || "", job.assigned_to || "",
           fee.toFixed(2), paid.toFixed(2), Math.max(0, fee-paid).toFixed(2),
-          job.status || "", job.delivery_date || "", job.notes || ""
+          job.status || "", isJobDelivered(job) ? "Teslim Edildi" : "Teslim Edilmedi",
+          isJobArchived(job) ? "Arşivde" : "Aktif", job.delivery_date || "", job.notes || ""
         ];
       });
       const csvText = "\\uFEFF" + [headers, ...rows].map(row =>
@@ -890,7 +999,7 @@
   }
 
   function renderStage(status, title, description) {
-    const list = jobs.filter(j => j.status === status);
+    const list = byShootDate(jobs.filter(j => !isJobArchived(j) && j.status === status));
     return `
       <div class="section-heading">
         <div>
@@ -904,14 +1013,14 @@
 
   function renderDelivery() {
     const today = todayString();
-    const active = jobs.filter(j => j.status !== "Teslim Edildi" && j.delivery_date);
+    const active = visibleJobs().filter(j => !isJobDelivered(j) && j.delivery_date);
     const overdue = active.filter(j => j.delivery_date < today)
       .sort((a, b) => a.delivery_date.localeCompare(b.delivery_date));
     const upcoming = active.filter(j => j.delivery_date >= today &&
       Math.round((new Date(j.delivery_date + "T12:00:00") - new Date(today + "T12:00:00")) / 86400000) <= 3)
       .sort((a, b) => a.delivery_date.localeCompare(b.delivery_date));
-    const ready = jobs.filter(j => j.status === "Teslime Hazır");
-    const delivered = jobs.filter(j => j.status === "Teslim Edildi");
+    const ready = visibleJobs().filter(j => j.status === "Teslime Hazır" && !isJobDelivered(j));
+    const delivered = jobs.filter(isJobDelivered);
     const card = (label, value, hint, color) => `
       <div class="stat" style="border-top:3px solid ${color}">
         <div class="stat-top"><span>${label}</span></div>
@@ -921,7 +1030,7 @@
       <section class="panel" style="margin-top:18px">
         <h3>${title} <span class="muted" style="font-size:13px">(${list.length})</span></h3>
         <p class="muted">${description}</p>
-        ${list.length ? jobRows(list) : `<div class="empty">${empty}</div>`}
+        ${list.length ? jobRows(list, { showDelivery: true }) : `<div class="empty">${empty}</div>`}
       </section>`;
     return `
       <div class="section-heading"><div><h2>Teslimat Kontrol Merkezi</h2>
@@ -1107,6 +1216,7 @@
     }
     if (page === "calendar") html = renderCalendar();
     if (page === "jobs") html = renderJobs();
+    if (page === "production") html = renderProductionCenter();
     if (page === "editing") {
       html = renderStage("Montajda", "Montaj Süreci", "Kurgu aşamasındaki işler.");
     }
@@ -1328,13 +1438,18 @@
       work_date: workDate,
       delivery_date: deliveryDate,
       status: form.get("status"),
+      delivery_completed: form.get("status") === "Teslim Edildi",
+      is_archived: form.get("status") === "Teslim Edildi",
       notes: form.get("notes").trim(),
       created_by: user.id
     };
 
+    let insertedJobId = null;
+    let jobAndFinanceSaved = false;
     try {
       const { data: insertedJob, error } = await client.from("jobs").insert(record).select("id").single();
       if (error) throw error;
+      insertedJobId = insertedJob.id;
 
       const jobFee = Number(form.get("job_fee") || 0);
       if (jobFee > 0) {
@@ -1351,12 +1466,28 @@
         });
         if (depositError) throw new Error("İş kaydedildi ancak kapora kaydedilemedi: " + depositError.message);
       }
+      jobAndFinanceSaved = true;
       if (record.assigned_to) await sendPushForJob(insertedJob.id);
       $("#jobDialog").close();
       await loadJobs();
       await render();
       toast("Yeni iş başarıyla kaydedildi.");
     } catch (error) {
+      if (insertedJobId && jobAndFinanceSaved) {
+        $("#jobDialog").close();
+        toast("İş ve finans bilgileri kaydedildi; ekran yenilenirken hata oluştu. Yeni kayıt oluşturmayın.");
+        return;
+      }
+      if (insertedJobId) {
+        const { error: rollbackError } = await client.from("jobs").delete().eq("id", insertedJobId);
+        if (rollbackError) {
+          $("#jobDialog").close();
+          toast(`İş kaydı #${insertedJobId} oluştu ancak finans adımı tamamlanamadı. Tekrar eklemeyin; finans kayıtlarını kontrol edin.`);
+          return;
+        }
+        toast("Kayıt tamamlanamadı; eksik finans bilgisi kalmaması için yeni iş geri alındı. " + error.message);
+        return;
+      }
       toast("Kayıt hatası: " + error.message);
     }
   }
@@ -1371,6 +1502,21 @@
     const job = jobs.find(item => String(item.id) === String(id));
     if (!job) {
       toast("Silinecek iş kaydı bulunamadı.");
+      return;
+    }
+
+    const dependencies = await Promise.all([
+      client.from("finance_job_values").select("job_id", { count: "exact", head: true }).eq("job_id", id),
+      client.from("finance_entries").select("id", { count: "exact", head: true }).eq("job_id", id),
+      client.from("job_archives").select("job_id", { count: "exact", head: true }).eq("job_id", id)
+    ]);
+    const dependencyError = dependencies.find(result => result.error)?.error;
+    if (dependencyError) {
+      toast("Finans ve arşiv bağlantıları kontrol edilemedi; güvenlik için silme engellendi.");
+      return;
+    }
+    if (dependencies.some(result => Number(result.count || 0) > 0)) {
+      toast("Bu işe bağlı finans veya harddisk kaydı var. Kaydı korumak için silmek yerine Gizle ile Arşive taşıyın.");
       return;
     }
 
@@ -1395,21 +1541,16 @@
     const job = jobs.find(item => String(item.id) === String(id));
     if (!job) return;
 
-    const statuses = [
-      "Planlandı",
-      "Çekim Tamamlandı",
-      "Montajda",
-      "Teslime Hazır",
-      "Teslim Edildi"
-    ];
-
-    const next = statuses[(statuses.indexOf(job.status) + 1) % statuses.length];
+    const next = jobStatuses[(jobStatuses.indexOf(job.status) + 1) % jobStatuses.length];
 
     if (!confirm(`"${job.title}" işi "${next}" olarak güncellensin mi?`)) return;
 
+    const update = { status: next };
+    if (next === "Teslim Edildi") Object.assign(update, { delivery_completed: true, is_archived: true });
+    else if (job.status === "Teslim Edildi") Object.assign(update, { delivery_completed: false, is_archived: false });
     const { error } = await client
       .from("jobs")
-      .update({ status: next })
+      .update(update)
       .eq("id", id);
 
     if (error) {
@@ -1526,6 +1667,8 @@
     document.querySelectorAll("[data-reactivate-member]").forEach(button => {
       button.addEventListener("click", () => reactivateMember(button.dataset.reactivateMember));
     });
+
+    if (page === "production") bindProductionCenter();
   }
 
   function bindEvents() {
