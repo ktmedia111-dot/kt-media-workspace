@@ -88,6 +88,46 @@
   const isAdmin = () =>
     profile?.role === "admin" && profile?.approved === true && profile?.active !== false;
 
+  const STUDIO_PANEL_ORIGIN = "https://panel.ktmedia.tr";
+  const STUDIO_SSO_REQUEST_TYPE = "ktmedia-workspace-auth-request";
+  const STUDIO_SSO_RESPONSE_TYPE = "ktmedia-workspace-auth-response";
+
+  function handleStudioSSORequest(event) {
+    if (event.origin !== STUDIO_PANEL_ORIGIN || event.data?.type !== STUDIO_SSO_REQUEST_TYPE) return;
+    if (typeof event.data.requestId !== "string" || event.data.requestId.length > 100) return;
+
+    const source = event.source;
+    if (!source || typeof source.postMessage !== "function") return;
+
+    void (async () => {
+      let session = null;
+      let authorized = false;
+      try {
+        const { data, error } = await client.auth.getSession();
+        if (!error && data.session && isAdmin()) {
+          session = {
+            access_token: data.session.access_token,
+            refresh_token: data.session.refresh_token
+          };
+          authorized = Boolean(session.access_token && session.refresh_token);
+        }
+      } catch (error) {
+        console.error("Stüdyo paneli oturum aktarımı başarısız:", error);
+      }
+
+      try {
+        source.postMessage({
+          type: STUDIO_SSO_RESPONSE_TYPE,
+          requestId: event.data.requestId,
+          authorized,
+          session
+        }, STUDIO_PANEL_ORIGIN);
+      } catch (error) {
+        console.error("Stüdyo paneli yanıtı gönderilemedi:", error);
+      }
+    })();
+  }
+
   function toast(message) {
     const el = $("#toast");
     if (!el) return;
@@ -856,7 +896,7 @@
           <h1>Merhaba, ${escapeHTML(firstName)}</h1>
           <p class="muted">${escapeHTML(new Date().toLocaleDateString("tr-TR", { weekday: "long", day: "numeric", month: "long" }))} · Bugünün iş akışına genel bakış.</p>
         </div>
-        <div class="welcome-actions"><a class="btn" href="https://panel.ktmedia.tr/?studio=1" target="_blank" rel="noopener noreferrer">Stüdyo Paneli</a>${isAdmin() ? `<button class="btn primary" id="dashboardNewJob" type="button">＋ Yeni iş oluştur</button>` : ""}</div>
+        <div class="welcome-actions"><a class="btn" href="https://panel.ktmedia.tr/?studio=1" target="ktmedia-studio-panel">Stüdyo Paneli</a>${isAdmin() ? `<button class="btn primary" id="dashboardNewJob" type="button">＋ Yeni iş oluştur</button>` : ""}</div>
       </div>
 
       <div class="stats-grid">
@@ -1843,6 +1883,7 @@
   function bindEvents() {
     $("#authForm").addEventListener("submit", authSubmit);
     $("#jobForm").addEventListener("submit", saveJob);
+    window.addEventListener("message", handleStudioSSORequest);
 
     document.querySelectorAll("[data-auth]").forEach(button => {
       button.addEventListener("click", () => setAuthMode(button.dataset.auth));
