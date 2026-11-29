@@ -302,6 +302,87 @@
     return "neutral";
   }
 
+  function hiddenJobIds() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(`kt-media-hidden-jobs:${user?.id || "anonymous"}`) || "[]");
+      return Array.isArray(saved) ? saved.map(String) : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveHiddenJobIds(ids) {
+    try {
+      localStorage.setItem(`kt-media-hidden-jobs:${user?.id || "anonymous"}`, JSON.stringify([...new Set(ids.map(String))]));
+      return true;
+    } catch (_) {
+      toast("Gizleme tercihi bu tarayıcıda saklanamadı.");
+      return false;
+    }
+  }
+
+  function isJobHidden(job) {
+    return hiddenJobIds().includes(String(job.id));
+  }
+
+  function isJobDelivered(job) {
+    return job.status === "Teslim Edildi";
+  }
+
+  function byShootDate(list) {
+    return [...list].sort((a, b) => (a.work_date || "").localeCompare(b.work_date || ""));
+  }
+
+  function visibleJobs() {
+    return byShootDate(jobs.filter(job => !isJobDelivered(job) && !isJobHidden(job)));
+  }
+
+  function archivedJobs() {
+    return byShootDate(jobs.filter(job => isJobDelivered(job) || isJobHidden(job)));
+  }
+
+  async function toggleDeliveryStatus(id, delivered) {
+    if (!isAdmin()) return toast("Teslim durumunu değiştirmek için yönetici yetkisi gerekiyor.");
+    const job = jobs.find(item => String(item.id) === String(id));
+    if (!job) return toast("İş kaydı bulunamadı.");
+    const nextStatus = delivered ? "Teslim Edildi" : "Teslime Hazır";
+    if (!confirm(`\"${job.title}\" işi \"${nextStatus}\" olarak işaretlensin mi?`)) return;
+
+    const { error } = await client.from("jobs").update({ status: nextStatus }).eq("id", id);
+    if (error) return toast("Teslim durumu güncellenemedi: " + error.message);
+
+    await loadJobs();
+    await render();
+    toast(delivered ? "İş teslim edildi ve Arşiv bölümüne taşındı." : "İş teslim edilmedi olarak işaretlendi.");
+  }
+
+  async function hideJob(id) {
+    const saved = hiddenJobIds();
+    if (saveHiddenJobIds([...saved, String(id)])) {
+      await render();
+      toast("İş Arşiv bölümüne taşındı. Finans bilgileri korunuyor.");
+    }
+  }
+
+  async function restoreJob(id) {
+    const job = jobs.find(item => String(item.id) === String(id));
+    if (!job) return toast("İş kaydı bulunamadı.");
+
+    if (isJobDelivered(job)) {
+      if (!isAdmin()) return toast("Teslim edilmiş işi geri almak için yönetici yetkisi gerekiyor.");
+      if (!confirm(`\"${job.title}\" işi Arşivden çıkarılıp \"Teslime Hazır\" yapılsın mı?`)) return;
+      const { error } = await client.from("jobs").update({ status: "Teslime Hazır" }).eq("id", id);
+      if (error) return toast("İş Arşivden çıkarılamadı: " + error.message);
+      await loadJobs();
+    }
+
+    const next = hiddenJobIds().filter(hiddenId => hiddenId !== String(id));
+    if (!saveHiddenJobIds(next)) return;
+
+    await render();
+    toast("İş ana ekrana geri alındı.");
+  }
+
   function focusJob(jobId) {
     if (!jobId) return;
     const job = jobs.find(item => String(item.id) === String(jobId));
@@ -346,7 +427,8 @@
     if (!dialog.open) dialog.showModal();
   }
 
-  function jobRows(list) {
+  function jobRows(list, options = {}) {
+    const { showDelivery = false, showVisibility = false, archived = false } = options;
     if (!list.length) {
       return `<div class="empty">Henüz kayıtlı iş bulunmuyor.</div>`;
     }
@@ -363,7 +445,9 @@
               <th>Lokasyon</th>
               <th>Operasyon Ataması</th>
               <th>Durum</th>
+              ${showDelivery ? "<th>Teslim Durumu</th>" : ""}
               <th>Detay</th>
+              ${showVisibility ? "<th>Görünüm</th>" : ""}
               ${isAdmin() ? "<th>İşlem</th>" : ""}
             </tr>
           </thead>
@@ -381,7 +465,9 @@
                     ${escapeHTML(job.status)}
                   </span>
                 </td>
+                ${showDelivery ? `<td><span class="delivery-state ${isJobDelivered(job) ? "delivered" : "pending"}">${isJobDelivered(job) ? "Teslim Edildi" : "Teslim Edilmedi"}</span>${isAdmin() ? `<button class="btn ghost row-action" type="button" data-delivery-toggle="${escapeHTML(job.id)}" data-delivered="${!isJobDelivered(job)}">${isJobDelivered(job) ? "Teslim edilmedi yap" : "Teslim edildi işaretle"}</button>` : ""}</td>` : ""}
                 <td><button class="btn ghost" type="button" data-job-detail="${escapeHTML(job.id)}">İş detayları</button></td>
+                ${showVisibility ? `<td>${archived ? `<button class="btn ghost row-action" type="button" data-restore-job="${escapeHTML(job.id)}">Ana ekrana al</button>` : `<button class="btn ghost row-action" type="button" data-hide-job="${escapeHTML(job.id)}">Gizle</button>`}</td>` : ""}
                 ${isAdmin() ? `
                   <td>
                     <button class="btn ghost" data-status="${job.id}">
@@ -605,13 +691,11 @@
 
   function renderDashboard() {
     const today = todayString();
-    const active = jobs.filter(j =>
-      j.status !== "Teslim Edildi"
-    );
-    const shoots = jobs.filter(j =>
+    const active = visibleJobs();
+    const shoots = active.filter(j =>
       j.work_date === today
     );
-    const editing = jobs.filter(j =>
+    const editing = active.filter(j =>
       j.status === "Montajda"
     );
 
@@ -637,10 +721,10 @@
       <div class="dashboard-grid">
         <section class="panel">
           <div class="panel-heading">
-            <h3>Son iş hareketleri</h3>
-            <span>${jobs.length} kayıt</span>
+            <h3>İş akışı · çekim tarihine göre</h3>
+            <span>${active.length} açık kayıt</span>
           </div>
-          ${jobRows([...jobs].slice(0, 8))}
+          ${jobRows(active, { showDelivery: true, showVisibility: true })}
         </section>
 
         <section class="panel">
@@ -729,7 +813,28 @@
           <button class="btn primary" id="jobsNewJob">＋ Yeni İş</button>
         </div>
       </div>
-      ${jobRows(jobs)}
+      ${jobRows(visibleJobs(), { showDelivery: true, showVisibility: true })}
+    `;
+  }
+
+  function renderArchive() {
+    const archived = archivedJobs();
+    const deliveredCount = archived.filter(isJobDelivered).length;
+    const hiddenCount = archived.length - deliveredCount;
+    return `
+      <div class="section-heading">
+        <div>
+          <h2>Arşiv</h2>
+          <p class="muted">Teslim edilen veya ana ekrandan gizlenen işler. İş kayıtları korunur; finans bağlantısı değişmez.</p>
+        </div>
+      </div>
+      <div class="stats-grid archive-summary">
+        ${stat("Arşivdeki işler", archived.length, "Tüm arşiv kayıtları", "▤")}
+        ${stat("Teslim edildi", deliveredCount, "Tamamlanan teslimatlar", "✓")}
+        ${stat("Gizlenen", hiddenCount, "Teslim bekleyen işler", "◌")}
+      </div>
+      ${jobRows(archived, { showDelivery: true, showVisibility: true, archived: true })}
+      <p class="archive-note">“Gizle” tercihi bu kullanıcı ve tarayıcı için saklanır. Teslim edilen işler ekip genelinde Arşivde görünür.</p>
     `;
   }
 
@@ -1009,7 +1114,7 @@
       html = renderDelivery();
     }
     if (page === "archive") {
-      html = renderStage("Teslim Edildi", "Arşiv", "Tamamlanmış işler.");
+      html = renderArchive();
     }
     if (page === "harddisks") {
       try { await loadArchiveData(); html = renderHarddisks(); }
@@ -1392,6 +1497,18 @@
       button.addEventListener("click", () => openJobDetails(button.dataset.jobDetail));
     });
 
+    document.querySelectorAll("[data-delivery-toggle]").forEach(button => {
+      button.addEventListener("click", () => toggleDeliveryStatus(button.dataset.deliveryToggle, button.dataset.delivered === "true"));
+    });
+
+    document.querySelectorAll("[data-hide-job]").forEach(button => {
+      button.addEventListener("click", () => hideJob(button.dataset.hideJob));
+    });
+
+    document.querySelectorAll("[data-restore-job]").forEach(button => {
+      button.addEventListener("click", () => restoreJob(button.dataset.restoreJob));
+    });
+
     document.querySelectorAll("[data-status]").forEach(button => {
       button.addEventListener("click", () => changeStatus(button.dataset.status));
     });
@@ -1443,7 +1560,7 @@
 
     $("#globalSearch").addEventListener("input", event => {
       const query = event.target.value.toLocaleLowerCase("tr");
-      const filtered = jobs.filter(job =>
+      const filtered = visibleJobs().filter(job =>
         [job.title, job.job_type, job.location, job.status]
           .some(value => String(value || "")
             .toLocaleLowerCase("tr").includes(query))
@@ -1452,7 +1569,8 @@
       if (query) {
         page = "jobs";
         $("#pageTitle").textContent = "Arama Sonuçları";
-        $("#content").innerHTML = jobRows(filtered);
+        $("#content").innerHTML = jobRows(filtered, { showDelivery: true, showVisibility: true });
+        bindPageEvents();
       } else {
         render();
       }
