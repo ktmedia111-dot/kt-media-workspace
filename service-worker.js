@@ -5,7 +5,13 @@ self.addEventListener("push", event => {
 });
 self.addEventListener("notificationclick", event => {
   event.notification.close();
-  const targetUrl = new URL(event.notification.data?.url || "./", self.location.origin);
+  let targetUrl;
+  try {
+    targetUrl = new URL(event.notification.data?.url || "./", self.location.origin);
+    if (targetUrl.origin !== self.location.origin) targetUrl = new URL("./", self.location.origin);
+  } catch (_) {
+    targetUrl = new URL("./", self.location.origin);
+  }
   const jobId = event.notification.data?.job_id;
   if (jobId) targetUrl.searchParams.set("job_id", jobId);
   const target = targetUrl.href;

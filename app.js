@@ -91,20 +91,22 @@
   const STUDIO_PANEL_ORIGIN = "https://panel.ktmedia.tr";
   const STUDIO_SSO_REQUEST_TYPE = "ktmedia-workspace-auth-request";
   const STUDIO_SSO_RESPONSE_TYPE = "ktmedia-workspace-auth-response";
+  const studioPanelWindows = new WeakSet();
 
   function handleStudioSSORequest(event) {
     if (event.origin !== STUDIO_PANEL_ORIGIN || event.data?.type !== STUDIO_SSO_REQUEST_TYPE) return;
     if (typeof event.data.requestId !== "string" || event.data.requestId.length > 100) return;
 
     const source = event.source;
-    if (!source || typeof source.postMessage !== "function") return;
+    if (!source || typeof source.postMessage !== "function" || !studioPanelWindows.has(source)) return;
 
     void (async () => {
       let session = null;
       let authorized = false;
       try {
         const { data, error } = await client.auth.getSession();
-        if (!error && data.session && isAdmin()) {
+        const adminResult = !error && data.session ? await client.rpc("is_admin") : null;
+        if (!error && !adminResult?.error && adminResult?.data === true && data.session && isAdmin()) {
           session = {
             access_token: data.session.access_token,
             refresh_token: data.session.refresh_token
@@ -126,6 +128,21 @@
         console.error("Stüdyo paneli yanıtı gönderilemedi:", error);
       }
     })();
+  }
+
+  function openStudioPanelFromWorkspace(event) {
+    const target = event.target instanceof Element ? event.target : null;
+    const link = target?.closest("[data-studio-panel]");
+    if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (new URL(link.href, location.href).origin !== STUDIO_PANEL_ORIGIN) return;
+
+    const panelWindow = window.open(link.href, "ktmedia-studio-panel");
+    if (!panelWindow) {
+      toast("Stüdyo paneli açılmadı. Tarayıcı açılır pencereleri engelliyor olabilir.");
+      return;
+    }
+    studioPanelWindows.add(panelWindow);
+    event.preventDefault();
   }
 
   function toast(message) {
@@ -896,7 +913,7 @@
           <h1>Merhaba, ${escapeHTML(firstName)}</h1>
           <p class="muted">${escapeHTML(new Date().toLocaleDateString("tr-TR", { weekday: "long", day: "numeric", month: "long" }))} · Bugünün iş akışına genel bakış.</p>
         </div>
-        <div class="welcome-actions"><a class="btn" href="https://panel.ktmedia.tr/?studio=1" target="ktmedia-studio-panel">Stüdyo Paneli</a>${isAdmin() ? `<button class="btn primary" id="dashboardNewJob" type="button">＋ Yeni iş oluştur</button>` : ""}</div>
+        <div class="welcome-actions"><a class="btn" href="https://panel.ktmedia.tr/?studio=1" target="ktmedia-studio-panel" data-studio-panel>Stüdyo Paneli</a>${isAdmin() ? `<button class="btn primary" id="dashboardNewJob" type="button">＋ Yeni iş oluştur</button>` : ""}</div>
       </div>
 
       <div class="stats-grid">
@@ -1884,6 +1901,7 @@
     $("#authForm").addEventListener("submit", authSubmit);
     $("#jobForm").addEventListener("submit", saveJob);
     window.addEventListener("message", handleStudioSSORequest);
+    document.addEventListener("click", openStudioPanelFromWorkspace);
 
     document.querySelectorAll("[data-auth]").forEach(button => {
       button.addEventListener("click", () => setAuthMode(button.dataset.auth));
