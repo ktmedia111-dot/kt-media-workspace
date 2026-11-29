@@ -99,37 +99,25 @@
 
   function mountNotificationUI() {
     if ($("#notificationArea")) return;
-    const logout = $("#logoutBtn");
-    if (!logout) return;
-
-    logout.insertAdjacentHTML("beforebegin", `
-      <div id="notificationArea" style="position:relative;display:inline-flex;align-items:center;margin-right:12px;z-index:1000">
-        <button id="notificationToggle" type="button" aria-label="Bildirimler" title="Bildirimler" style="position:relative;width:42px;height:42px;border:1px solid #e8e5df;border-radius:12px;background:#fff;color:#282828;font-size:21px;cursor:pointer">
-          ♧<span id="notificationBadge" style="display:none;position:absolute;top:-5px;right:-5px;min-width:18px;height:18px;padding:0 4px;border-radius:12px;background:#d94b42;color:#fff;font-size:11px;line-height:18px;font-weight:700"></span>
-        </button>
-        <div id="notificationPanel" style="display:none;position:absolute;right:0;top:50px;width:min(360px,calc(100vw - 32px));max-height:440px;overflow:auto;background:#fff;border:1px solid #e8e5df;border-radius:14px;box-shadow:0 14px 40px rgba(0,0,0,.14);padding:14px;color:#282828">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px">
-            <strong style="font-size:15px">Bildirimler</strong>
-            <button id="notificationMarkAll" type="button" style="border:0;background:transparent;color:#92733f;font-size:12px;cursor:pointer">Tümünü okundu yap</button>
-          </div>
-          <button id="enablePushButton" type="button" style="width:100%;padding:10px;margin:0 0 10px;border:1px solid #e8e5df;border-radius:9px;background:#faf9f6;color:#282828;font-weight:700;cursor:pointer">Bu cihazda bildirimleri aç</button>
-          <div id="notificationList"><div style="padding:18px 4px;color:#858585;font-size:13px">Bildirimler yükleniyor...</div></div>
-          ${isAdmin() ? `
-            <div style="border-top:1px solid #eee;margin-top:12px;padding-top:12px">
-              <button id="notificationTrackingToggle" type="button" style="width:100%;padding:9px 10px;border:1px solid #e8e5df;border-radius:9px;background:#faf9f6;color:#282828;font-weight:700;cursor:pointer">Personel okundu takibi</button>
-              <div id="notificationTracking" style="display:none;margin-top:10px"><div style="color:#888;font-size:12px">Takip bilgileri yükleniyor...</div></div>
-            </div>
-          ` : ""}
+    const host = document.querySelector(".top-actions");
+    if (!host) return;
+    host.insertAdjacentHTML("beforeend", `
+      <div id="notificationArea" class="notif-area">
+        <button id="notificationToggle" class="notif-btn" type="button" aria-label="Bildirimler" title="Bildirimler"><svg><use href="#i-bell"/></svg><span id="notificationBadge" class="notif-badge hidden"></span></button>
+        <div id="notificationPanel" class="notif-panel hidden">
+          <div class="notif-head"><strong>Bildirimler</strong><button id="notificationMarkAll" class="link-btn" type="button">Tümünü okundu yap</button></div>
+          <button id="enablePushButton" class="btn full notif-push" type="button">Bu cihazda bildirimleri aç</button>
+          <div id="notificationList"><div class="notif-msg">Bildirimler yükleniyor...</div></div>
+          ${isAdmin() ? `<div class="notif-track"><button id="notificationTrackingToggle" class="btn full" type="button">Personel okundu takibi</button><div id="notificationTracking" class="hidden"></div></div>` : ""}
         </div>
-      </div>
-    `);
+      </div>`);
 
     $("#enablePushButton").addEventListener("click", enablePushNotifications);
 
     $("#notificationToggle").addEventListener("click", async () => {
       const panel = $("#notificationPanel");
-      const opening = panel.style.display === "none";
-      panel.style.display = opening ? "block" : "none";
+      const opening = panel.classList.contains("hidden");
+      panel.classList.toggle("hidden", !opening);
       if (opening) await loadNotifications();
     });
 
@@ -137,23 +125,22 @@
       const item = event.target.closest("[data-notification-id]");
       if (!item) return;
       await markNotificationRead(item.dataset.notificationId);
-      $("#notificationPanel").style.display = "none";
-      page = "jobs";
-      await render();
-      focusJob(item.dataset.jobId);
+      $("#notificationPanel").classList.add("hidden");
+      if (item.dataset.jobId) await focusJob(item.dataset.jobId);
+      else await go("jobs");
     });
 
     $("#notificationMarkAll").addEventListener("click", markAllNotificationsRead);
     const trackingToggle = $("#notificationTrackingToggle");
     if (trackingToggle) trackingToggle.addEventListener("click", async () => {
       const panel = $("#notificationTracking");
-      const opening = panel.style.display === "none";
-      panel.style.display = opening ? "block" : "none";
+      const opening = panel.classList.contains("hidden");
+      panel.classList.toggle("hidden", !opening);
       if (opening) await loadAdminNotificationTracking();
     });
     document.addEventListener("click", event => {
       const area = $("#notificationArea");
-      if (area && !area.contains(event.target)) $("#notificationPanel").style.display = "none";
+      if (area && !area.contains(event.target)) $("#notificationPanel").classList.add("hidden");
     });
   }
 
@@ -162,24 +149,21 @@
     const badge = $("#notificationBadge");
     if (badge) {
       badge.textContent = unread > 99 ? "99+" : String(unread);
-      badge.style.display = unread ? "block" : "none";
+      badge.classList.toggle("hidden", !unread);
     }
 
     const list = $("#notificationList");
     if (!list) return;
     if (!notifications.length) {
-      list.innerHTML = `<div style="padding:18px 4px;color:#858585;font-size:13px">Henüz bildirimin yok.</div>`;
+      list.innerHTML = `<div class="notif-msg">Henüz bildirimin yok.</div>`;
       return;
     }
 
     list.innerHTML = notifications.map(item => `
-      <button type="button" data-notification-id="${escapeHTML(item.id)}" data-job-id="${escapeHTML(item.job_id || "")}" style="display:block;width:100%;text-align:left;padding:12px 10px;margin:0 0 7px;border:1px solid ${item.read_at ? '#eee' : '#e7d8b8'};border-radius:10px;background:${item.read_at ? '#fff' : '#fbf7ef'};cursor:pointer">
-        <span style="display:flex;align-items:center;gap:7px;font-size:13px;font-weight:700;color:#282828">
-          ${item.read_at ? '' : '<span style="width:7px;height:7px;border-radius:50%;background:#c59a50;display:inline-block"></span>'}
-          ${escapeHTML(item.title)}
-        </span>
-        <span style="display:block;margin-top:5px;color:#656565;font-size:12px;line-height:1.45">${escapeHTML(item.body)}</span>
-        <span style="display:block;margin-top:6px;color:#999;font-size:10px">${new Date(item.created_at).toLocaleString('tr-TR')}</span>
+      <button type="button" class="notif-item ${item.read_at ? "" : "unread"}" data-notification-id="${escapeHTML(item.id)}" data-job-id="${escapeHTML(item.job_id || "")}">
+        <b>${item.read_at ? "" : "<i></i>"}${escapeHTML(item.title)}</b>
+        <span>${escapeHTML(item.body)}</span>
+        <time>${new Date(item.created_at).toLocaleString("tr-TR")}</time>
       </button>
     `).join("");
   }
@@ -194,7 +178,7 @@
       .limit(25);
     if (error) {
       const list = $("#notificationList");
-      if (list) list.innerHTML = `<div style="padding:12px 4px;color:#b33;font-size:12px">Bildirimler alınamadı. Supabase SQL adımını kontrol edin.</div>`;
+      if (list) list.innerHTML = `<div class="notif-msg err">Bildirimler alınamadı. Supabase SQL adımını kontrol edin.</div>`;
       console.error("Bildirimler alınamadı:", error.message);
       return;
     }
@@ -205,7 +189,7 @@
   async function loadAdminNotificationTracking() {
     const panel = $("#notificationTracking");
     if (!panel || !isAdmin()) return;
-    panel.innerHTML = `<div style="padding:8px 2px;color:#888;font-size:12px">Takip bilgileri yükleniyor...</div>`;
+    panel.innerHTML = `<div class="notif-msg">Takip bilgileri yükleniyor...</div>`;
 
     const { data: rows, error } = await client
       .from("notifications")
@@ -214,7 +198,7 @@
       .limit(100);
 
     if (error) {
-      panel.innerHTML = `<div style="padding:8px 2px;color:#b33;font-size:12px">Takip bilgileri alınamadı. Supabase yönetici okuma iznini kontrol edin: ${escapeHTML(error.message)}</div>`;
+      panel.innerHTML = `<div class="notif-msg err">Takip bilgileri alınamadı. Supabase yönetici okuma iznini kontrol edin: ${escapeHTML(error.message)}</div>`;
       console.error("Yönetici bildirim takibi:", error.message);
       return;
     }
@@ -224,7 +208,7 @@
     if (ids.length) {
       const result = await client.from("profiles").select("id,display_name").in("id", ids);
       if (result.error) {
-        panel.innerHTML = `<div style="padding:8px 2px;color:#b33;font-size:12px">Personel adları alınamadı: ${escapeHTML(result.error.message)}</div>`;
+        panel.innerHTML = `<div class="notif-msg err">Personel adları alınamadı: ${escapeHTML(result.error.message)}</div>`;
         return;
       }
       people = result.data || [];
@@ -232,18 +216,15 @@
     const names = Object.fromEntries(people.map(person => [person.id, person.display_name || "İsimsiz personel"]));
 
     if (!rows || !rows.length) {
-      panel.innerHTML = `<div style="padding:10px 2px;color:#888;font-size:12px">Henüz personele gönderilmiş bildirim yok.</div>`;
+      panel.innerHTML = `<div class="notif-msg">Henüz personele gönderilmiş bildirim yok.</div>`;
       return;
     }
 
     panel.innerHTML = rows.map(row => `
-      <div style="padding:10px 2px;border-bottom:1px solid #f0eee9">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-          <strong style="font-size:12px;color:#292929">${escapeHTML(names[row.user_id] || "Bilinmeyen personel")}</strong>
-          <span style="white-space:nowrap;font-size:10px;font-weight:700;color:${row.read_at ? '#23845b' : '#b7791f'}">${row.read_at ? '✓ OKUNDU' : '● BEKLİYOR'}</span>
-        </div>
-        <div style="margin-top:4px;font-size:11px;color:#555">${escapeHTML(row.title)}</div>
-        <div style="margin-top:3px;font-size:10px;color:#999">Gönderim: ${new Date(row.created_at).toLocaleString('tr-TR')}${row.read_at ? ` · Okunma: ${new Date(row.read_at).toLocaleString('tr-TR')}` : ''}</div>
+      <div class="track-row">
+        <div class="track-top"><b>${escapeHTML(names[row.user_id] || "Bilinmeyen personel")}</b><span class="${row.read_at ? "ok" : "wait"}">${row.read_at ? "✓ OKUNDU" : "● BEKLİYOR"}</span></div>
+        <div>${escapeHTML(row.title)}</div>
+        <small>Gönderim: ${new Date(row.created_at).toLocaleString("tr-TR")}${row.read_at ? ` · Okunma: ${new Date(row.read_at).toLocaleString("tr-TR")}` : ""}</small>
       </div>
     `).join("");
   }
@@ -381,106 +362,60 @@
     toast("İş ana ekrana geri alındı.");
   }
 
-  function focusJob(jobId) {
+  async function focusJob(jobId) {
     if (!jobId) return;
     const job = jobs.find(item => String(item.id) === String(jobId));
-    const row = document.querySelector(`[data-job-row="${CSS.escape(String(jobId))}"]`);
     if (!job) {
       toast("Bildirime ait iş bulunamadı. İş numarası: " + jobId);
       return;
     }
+    if (page !== "jobs") await go("jobs");
+    const row = document.querySelector(`[data-job-row="${CSS.escape(String(jobId))}"]`);
     if (row) {
       row.scrollIntoView({ behavior: "smooth", block: "center" });
-      row.style.outline = "3px solid #c59a50";
-      row.style.background = "#fff8e8";
-      setTimeout(() => { row.style.outline = ""; row.style.background = ""; }, 5000);
+      row.classList.add("flash");
+      setTimeout(() => row.classList.remove("flash"), 4000);
     }
-    let dialog = document.getElementById("assignedJobDetailDialog");
-    if (!dialog) {
-      dialog = document.createElement("dialog");
-      dialog.id = "assignedJobDetailDialog";
-      dialog.style.cssText = "width:min(560px,calc(100vw - 28px));max-width:560px;border:1px solid #e8e1d5;border-radius:18px;padding:0;box-shadow:0 24px 80px rgba(0,0,0,.25);color:#282828";
-      document.body.appendChild(dialog);
-    }
-    dialog.innerHTML = `
-      <div style="padding:22px">
-        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:16px">
-          <div><p style="margin:0 0 7px;color:#b08b4e;font-size:11px;font-weight:800;letter-spacing:2px">KT MEDIA · İŞ DETAYI</p><h2 style="margin:0;font-size:23px;line-height:1.25">${escapeHTML(job.title || "İsimsiz iş")}</h2></div>
-          <button type="button" id="closeAssignedJobDetail" aria-label="Kapat" style="width:36px;height:36px;border:1px solid #e8e5df;border-radius:10px;background:#fff;font-size:20px;cursor:pointer">×</button>
-        </div>
-        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:22px">
-          <div style="padding:12px;background:#faf8f4;border-radius:10px"><small style="display:block;color:#888;margin-bottom:5px">İş türü</small><b>${escapeHTML(job.job_type || "-")}</b></div>
-          <div style="padding:12px;background:#faf8f4;border-radius:10px"><small style="display:block;color:#888;margin-bottom:5px">Durum</small><b>${escapeHTML(job.status || "-")}</b></div>
-          <div style="padding:12px;background:#faf8f4;border-radius:10px"><small style="display:block;color:#888;margin-bottom:5px">Çekim tarihi</small><b>${escapeHTML(formatDate(job.work_date))}</b></div>
-          <div style="padding:12px;background:#faf8f4;border-radius:10px"><small style="display:block;color:#888;margin-bottom:5px">Teslim tarihi</small><b>${escapeHTML(formatDate(job.delivery_date))}</b></div>
-          <div style="padding:12px;background:#faf8f4;border-radius:10px;grid-column:1/-1"><small style="display:block;color:#888;margin-bottom:5px">Lokasyon</small><b>${escapeHTML(job.location || "-")}</b></div>
-          <div style="padding:12px;background:#faf8f4;border-radius:10px;grid-column:1/-1"><small style="display:block;color:#888;margin-bottom:5px">Operasyon ataması</small><b>${escapeHTML(job.assigned_to || "-")}</b></div>
-          <div style="padding:12px;background:#faf8f4;border-radius:10px;grid-column:1/-1"><small style="display:block;color:#888;margin-bottom:5px">Notlar</small><div style="white-space:pre-wrap;line-height:1.5">${escapeHTML(job.notes || "Not eklenmemiş.")}</div></div>
-        </div>
-        <div style="display:flex;justify-content:flex-end;margin-top:18px"><button type="button" id="goToAssignedJobList" style="padding:11px 16px;border:0;border-radius:10px;background:#262626;color:#fff;font-weight:700;cursor:pointer">İş listesine dön</button></div>
-      </div>`;
-    const closeDialog = () => dialog.close();
-    dialog.querySelector("#closeAssignedJobDetail").addEventListener("click", closeDialog);
-    dialog.querySelector("#goToAssignedJobList").addEventListener("click", closeDialog);
-    if (!dialog.open) dialog.showModal();
+    await openJobDetails(jobId);
   }
 
+  const ymd = d => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
+
+  function dateChip(date) {
+    if (!date) return `<div class="date-chip none"><b>—</b><small>tarih</small></div>`;
+    const d = new Date(date + "T12:00:00");
+    return `<div class="date-chip"><b>${d.getDate()}</b><small>${escapeHTML(d.toLocaleDateString("tr-TR", { month: "short" }))}</small></div>`;
+  }
+
+  function assigneeChips(value) {
+    const names = String(value || "").split(",").map(name => name.trim()).filter(Boolean);
+    return names.length
+      ? names.map(name => `<span class="assignment-chip">${escapeHTML(name)}</span>`).join("")
+      : `<span class="m">Atanmadı</span>`;
+  }
+
+  const isLate = job => !isJobDelivered(job) && job.delivery_date && job.delivery_date < todayString();
+
   function jobRows(list, options = {}) {
-    const { showDelivery = false, showVisibility = false, archived = false } = options;
+    const { showDelivery = false, archived = false } = options;
     if (!list.length) {
-      return `<div class="empty">Henüz kayıtlı iş bulunmuyor.</div>`;
+      return `<div class="empty">${archived ? "Arşivde iş bulunmuyor." : "Henüz kayıtlı iş bulunmuyor."}</div>`;
     }
 
-    return `
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>İş / Müşteri</th>
-              <th>Tür</th>
-              <th>Çekim Tarihi</th>
-              <th>Teslim Tarihi</th>
-              <th>Lokasyon</th>
-              <th>Operasyon Ataması</th>
-              <th>Durum</th>
-              ${showDelivery ? "<th>Teslim Durumu</th>" : ""}
-              <th>Detay</th>
-              ${showVisibility ? "<th>Görünüm</th>" : ""}
-              ${isAdmin() ? "<th>İşlem</th>" : ""}
-            </tr>
-          </thead>
-          <tbody>
-            ${list.map(job => `
-              <tr id="job-row-${escapeHTML(job.id)}" data-job-row="${escapeHTML(job.id)}">
-                <td class="job-title-cell"><b>${escapeHTML(job.title)}</b></td>
-                <td>${escapeHTML(job.job_type)}</td>
-                <td>${formatDate(job.work_date)}</td>
-                <td>${formatDate(job.delivery_date)}</td>
-                <td>${escapeHTML(job.location || "-")}</td>
-                <td>${job.assigned_to ? job.assigned_to.split(",").map(name => `<span class="assignment-chip">${escapeHTML(name.trim())}</span>`).join(" ") : `<span class="muted">Atanmadı</span>`}</td>
-                <td>
-                  <span class="status ${statusClass(job.status)}">
-                    ${escapeHTML(job.status)}
-                  </span>
-                </td>
-                ${showDelivery ? `<td><span class="delivery-state ${isJobDelivered(job) ? "delivered" : "pending"}">${isJobDelivered(job) ? "Teslim Edildi" : "Teslim Edilmedi"}</span>${isAdmin() && (isJobDelivered(job) || job.status === "Teslime Hazır") ? `<button class="btn ghost row-action" type="button" data-delivery-toggle="${escapeHTML(job.id)}" data-delivered="${!isJobDelivered(job)}">${isJobDelivered(job) ? "Teslim edilmedi yap" : "Teslim edildi işaretle"}</button>` : isAdmin() ? `<small class="delivery-hint">Önce aşamayı “Teslime Hazır” yapın.</small>` : ""}</td>` : ""}
-                <td><button class="btn ghost" type="button" data-job-detail="${escapeHTML(job.id)}">İş detayları</button></td>
-                ${showVisibility ? `<td>${isAdmin() ? archived ? `<button class="btn ghost row-action" type="button" data-restore-job="${escapeHTML(job.id)}">Ana ekrana al</button>` : `<button class="btn ghost row-action" type="button" data-hide-job="${escapeHTML(job.id)}">Gizle</button>` : `<span class="muted">${archived ? "Arşivde" : "Ana ekranda"}</span>`}</td>` : ""}
-                ${isAdmin() ? `
-                  <td>
-                    <button class="btn ghost" data-status="${job.id}">
-                      Durum değiştir
-                    </button>
-                    <button class="btn ghost" data-delete-job="${job.id}">
-                      İşi sil
-                    </button>
-                  </td>` : ""}
-              </tr>
-            `).join("")}
-          </tbody>
-        </table>
-      </div>
-    `;
+    return `<div class="list">${list.map(job => {
+      const meta = [job.job_type, job.location, job.delivery_date ? "Teslim " + formatDate(job.delivery_date) : ""]
+        .filter(Boolean).map(escapeHTML).join(" · ");
+      return `
+        <div class="row clickable" role="button" tabindex="0" id="job-row-${escapeHTML(job.id)}" data-job-row="${escapeHTML(job.id)}" data-job-detail="${escapeHTML(job.id)}">
+          ${dateChip(job.work_date)}
+          <div class="grow"><div class="t">${escapeHTML(job.title || "İsimsiz iş")}</div><div class="m">${meta}</div><div>${assigneeChips(job.assigned_to)}</div></div>
+          <div class="r">
+            <span class="status ${statusClass(job.status)}">${escapeHTML(job.status || "Durum yok")}</span>
+            ${showDelivery && isJobDelivered(job) && job.status !== "Teslim Edildi" ? `<span class="delivery-state delivered">Teslim edildi</span>` : ""}
+            ${isLate(job) ? `<span class="badge late">Gecikti</span>` : ""}
+          </div>
+        </div>`;
+    }).join("")}</div>`;
   }
 
 
@@ -488,11 +423,150 @@
     style: "currency", currency: "TRY", maximumFractionDigits: 2
   }).format(Number(value || 0));
 
+  /* ---------- WhatsApp: wa.me ile hazır mesaj ---------- */
+  const WA_KINDS = {
+    hatirlat: "Çekim hatırlatması",
+    teslim: "Teslim bildirimi",
+    odeme: "Kalan ödeme hatırlatması",
+    ekip: "Ekibe iş bilgisi"
+  };
+
+  const store = {
+    get(key, fallback) {
+      try { const value = localStorage.getItem("kt:" + key); return value == null ? fallback : JSON.parse(value); }
+      catch (_) { return fallback; }
+    },
+    set(key, value) {
+      try { localStorage.setItem("kt:" + key, JSON.stringify(value)); } catch (_) {}
+    }
+  };
+
+  const remindDays = () => Number(store.get("remindDays", 3)) || 3;
+
+  // 0532 123 45 67 · +90 532 ... · 532 ... → 90532...; geçersizse boş döner
+  function waPhone(raw) {
+    let digits = String(raw || "").replace(/\D/g, "");
+    if (!digits) return "";
+    if (digits.startsWith("00")) digits = digits.slice(2);
+    if (digits.startsWith("0")) digits = "90" + digits.slice(1);
+    else if (digits.length === 10 && digits.startsWith("5")) digits = "90" + digits;
+    return digits.length >= 11 && digits.length <= 15 ? digits : "";
+  }
+
+  const waSentAt = (kind, id) => store.get("wa", {})[kind + ":" + id] || "";
+  function markWaSent(kind, id, sent = true) {
+    const all = store.get("wa", {});
+    if (sent) all[kind + ":" + id] = todayString(); else delete all[kind + ":" + id];
+    store.set("wa", all);
+  }
+
+  function waText(kind, job, amount) {
+    const title = job.title || "Çekiminiz";
+    const day = job.work_date
+      ? new Date(job.work_date + "T12:00:00").toLocaleDateString("tr-TR", { day: "numeric", month: "long", weekday: "long" })
+      : "planlanan tarih";
+    if (kind === "hatirlat") return `Merhaba,\n\n"${title}" çekiminiz ${day} günü.${job.location ? `\nLokasyon: ${job.location}` : ""}\n\nHer şey planlandığı gibi ilerliyor. Sorunuz olursa bu numaradan bize yazabilirsiniz.\n\nKT Media`;
+    if (kind === "teslim") return `Merhaba,\n\n"${title}" çekiminizin çalışmaları tamamlandı ve teslime hazır.\n\nTeslim için size uygun gün ve saati yazabilir misiniz?\n\nKT Media`;
+    if (kind === "odeme") return `Merhaba,\n\n"${title}" çekiminize ait kalan ödeme tutarı ${moneyTR(amount)} (KDV hariç).\n\nBilginize sunar, iyi günler dileriz.\n\nKT Media`;
+    return `KT Media · Çekim bilgisi\n\n${title}\nTür: ${job.job_type || "-"}\nTarih: ${day}\nLokasyon: ${job.location || "-"}\nEkip: ${job.assigned_to || "Atanmadı"}${job.notes ? `\n\nNotlar:\n${job.notes}` : ""}`;
+  }
+
+  function waBtn(id, kind, label, amount) {
+    const sent = waSentAt(kind, id);
+    return `<button class="btn wa sm" type="button" data-wa="${escapeHTML(id)}" data-kind="${kind}"${amount ? ` data-amount="${Number(amount)}"` : ""} title="${sent ? "Bu cihazdan gönderildi" : WA_KINDS[kind]}"><svg><use href="#i-wa"/></svg>${escapeHTML(label)}${sent ? " ✓" : ""}</button>`;
+  }
+
+  function refreshWaViews(id) {
+    if (page === "dashboard" || page === "finance") render();
+    if ($("#jobDetailDialog")?.open) openJobDetails(id);
+  }
+
+  function openWa(id, kind, amount) {
+    const job = jobs.find(item => String(item.id) === String(id));
+    if (!job || !WA_KINDS[kind]) return toast("İş kaydı bulunamadı.");
+    if (kind === "odeme" && !isAdmin()) return toast("Bu mesaj yalnızca yöneticiye açıktır.");
+    const phone = kind === "ekip" ? "" : waPhone(job.customer_phone);
+    const sent = waSentAt(kind, id);
+    const to = kind === "ekip"
+      ? "Kişiyi veya ekip grubunu WhatsApp'ta seçeceksiniz."
+      : phone ? `Alıcı: +${phone}` : "Müşteri telefonu kayıtlı değil veya hatalı; kişiyi WhatsApp'ta seçeceksiniz.";
+    const dialog = $("#waDialog");
+    dialog.innerHTML = `
+      <div class="modal-head"><div><h3>${escapeHTML(WA_KINDS[kind])}</h3><p class="subtle">${escapeHTML(job.title || "İş")}</p></div><button class="icon-btn x" type="button" data-wa-close aria-label="Kapat">✕</button></div>
+      <p class="wa-to">${escapeHTML(to)}${sent ? ` · Bu cihazdan ${formatDate(sent)} tarihinde gönderildi.` : ""}</p>
+      <textarea class="wa-preview" id="waText" rows="9" aria-label="Mesaj metni">${escapeHTML(waText(kind, job, amount))}</textarea>
+      <p class="subtle">Metni göndermeden önce burada düzenleyebilirsiniz.</p>
+      <div class="wa-actions">
+        <button class="btn wa" type="button" data-wa-open><svg><use href="#i-wa"/></svg>WhatsApp'ta aç</button>
+        ${sent ? `<button class="btn" type="button" data-wa-mark="0">Gönderilmedi say</button>` : `<button class="btn" type="button" data-wa-mark="1">Gönderildi say</button>`}
+        <button class="btn ghost" type="button" data-wa-close>Vazgeç</button>
+      </div>`;
+    const close = () => dialog.close();
+    dialog.querySelectorAll("[data-wa-close]").forEach(button => button.addEventListener("click", close));
+    dialog.querySelector("[data-wa-open]").addEventListener("click", () => {
+      const text = dialog.querySelector("#waText").value;
+      window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, "_blank", "noopener");
+      markWaSent(kind, id);
+      close();
+      refreshWaViews(id);
+    });
+    dialog.querySelector("[data-wa-mark]").addEventListener("click", event => {
+      const sentNow = event.currentTarget.dataset.waMark === "1";
+      markWaSent(kind, id, sentNow);
+      close();
+      refreshWaViews(id);
+      toast(sentNow ? "Gönderildi olarak işaretlendi." : "Gönderilmedi olarak işaretlendi.");
+    });
+    if (!dialog.open) dialog.showModal();
+  }
+
+  function waCard() {
+    const today = todayString();
+    const days = remindDays();
+    const limit = new Date(today + "T12:00:00");
+    limit.setDate(limit.getDate() + days);
+    const until = ymd(limit);
+    const active = visibleJobs();
+    const due = active.filter(job => job.work_date && job.work_date >= today && job.work_date <= until && !waSentAt("hatirlat", job.id));
+    const ready = active.filter(job => job.status === "Teslime Hazır" && !isJobDelivered(job) && !waSentAt("teslim", job.id));
+    const row = (job, kind, label) => `
+      <div class="row">${dateChip(job.work_date)}
+        <div class="grow clickable" role="button" tabindex="0" data-job-detail="${escapeHTML(job.id)}"><div class="t">${escapeHTML(job.title || "İsimsiz iş")}</div><div class="m">${escapeHTML(job.customer_phone || "Telefon kayıtlı değil")}</div></div>
+        ${waBtn(job.id, kind, label)}
+      </div>`;
+    return `
+      <section class="panel wa-card">
+        <div class="panel-heading">
+          <div><h3>WhatsApp — gönderilecekler</h3><small class="muted">Gönderilenler bu cihazda işaretlenir.</small></div>
+          <label class="wa-days">Hatırlatma<select id="remindDaysSelect">${[1, 2, 3, 5, 7].map(n => `<option value="${n}" ${n === days ? "selected" : ""}>${n} gün önce</option>`).join("")}</select></label>
+        </div>
+        ${due.length ? `<h4>Çekim hatırlatması · ${days} gün içinde</h4><div class="list">${due.map(job => row(job, "hatirlat", "Hatırlat")).join("")}</div>` : ""}
+        ${ready.length ? `<h4>Teslime hazır</h4><div class="list">${ready.map(job => row(job, "teslim", "Bildir")).join("")}</div>` : ""}
+        ${!due.length && !ready.length ? `<div class="empty">Şu an gönderilecek mesaj yok.</div>` : ""}
+      </section>`;
+  }
+
+  async function saveJobStatus(id, status) {
+    if (!isAdmin()) return toast("Aşama değiştirmek için yönetici yetkisi gerekiyor.");
+    const currentJob = jobs.find(item => String(item.id) === String(id));
+    const update = { status };
+    if (status === "Teslim Edildi") Object.assign(update, { delivery_completed: true, is_archived: true });
+    else if (currentJob?.status === "Teslim Edildi") Object.assign(update, { delivery_completed: false, is_archived: false });
+    const { error } = await client.from("jobs").update(update).eq("id", id);
+    if (error) return toast("Aşama güncellenemedi: " + error.message);
+    await loadJobs();
+    await render();
+    toast("İş aşaması güncellendi.");
+  }
+
   async function openJobDetails(id) {
     const job = jobs.find(item => String(item.id) === String(id));
     if (!job) return toast("İş kaydı bulunamadı.");
+    const dialog = $("#jobDetailDialog");
+    if (!dialog) return toast("İş detay penceresi bulunamadı.");
 
     let financeHTML = "";
+    let remaining = 0;
     if (isAdmin()) {
       try {
         const [{ data: feeRow, error: feeError }, { data: payments, error: paymentError }] = await Promise.all([
@@ -503,58 +577,99 @@
         if (paymentError) throw paymentError;
         const fee = Number(feeRow?.job_fee || 0);
         const paid = (payments || []).reduce((sum, item) => sum + Number(item.amount || 0), 0);
+        remaining = Math.max(0, fee - paid);
         financeHTML = `
-          <section class="panel" style="margin-top:16px">
-            <h3>Finans özeti <small class="muted">· Yalnızca yetkili yönetici</small></h3>
-            <div class="stats-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-top:12px">
-              <div class="stat"><small>İş bedeli · KDV hariç</small><strong>${moneyTR(fee)}</strong></div>
-              <div class="stat"><small>Kapora ve ara ödemeler</small><strong>${moneyTR(paid)}</strong></div>
-              <div class="stat"><small>Kalan ödeme</small><strong>${moneyTR(Math.max(0, fee-paid))}</strong></div>
+          <div class="detail-section">
+            <h4>Finans özeti <small class="muted">· Yalnızca yetkili yönetici</small></h4>
+            <div class="money">
+              <div><small>İş bedeli · KDV hariç</small><b>${moneyTR(fee)}</b></div>
+              <div><small>Kapora ve ara ödemeler</small><b>${moneyTR(paid)}</b></div>
+              <div><small>Kalan ödeme</small><b class="${remaining > 0 ? "production-late" : ""}">${moneyTR(remaining)}</b></div>
             </div>
-            <h4 style="margin:16px 0 8px">Ödeme geçmişi</h4>
-            ${(payments || []).length ? `<div class="table-wrap"><table class="data-table"><thead><tr><th>Tarih</th><th>Tür</th><th>Açıklama</th><th>Tutar</th></tr></thead><tbody>
-              ${(payments || []).map(p => `<tr><td>${formatDate(p.entry_date)}</td><td>${escapeHTML(p.category || "Tahsilat")}</td><td>${escapeHTML(p.note || "-")}</td><td>${moneyTR(p.amount)}</td></tr>`).join("")}
+            ${(payments || []).length ? `<div class="table-wrap"><table class="data-table"><thead><tr><th>Tarih</th><th>Tür</th><th>Açıklama</th><th class="num">Tutar</th></tr></thead><tbody>
+              ${(payments || []).map(p => `<tr><td>${formatDate(p.entry_date)}</td><td>${escapeHTML(p.category || "Tahsilat")}</td><td>${escapeHTML(p.note || "-")}</td><td class="num">${moneyTR(p.amount)}</td></tr>`).join("")}
             </tbody></table></div>` : `<p class="muted">Henüz ödeme kaydı yok.</p>`}
-          </section>`;
+          </div>`;
       } catch (error) {
         console.error("İş finans özeti yüklenemedi:", error);
-        financeHTML = `<section class="panel" style="margin-top:16px"><h3>Finans özeti</h3><p class="muted">Finans bilgileri yüklenemedi: ${escapeHTML(error.message)}</p></section>`;
+        financeHTML = `<div class="detail-section"><h4>Finans özeti</h4><p class="muted">Finans bilgileri yüklenemedi: ${escapeHTML(error.message)}</p></div>`;
       }
     }
 
-    const dialog = $("#jobDetailDialog");
-    if (!dialog) return toast("İş detay penceresi bulunamadı.");
+    const delivered = isJobDelivered(job);
+    const archived = isJobArchived(job);
+    const waHTML = `
+      <div class="detail-section">
+        <h4>WhatsApp</h4>
+        <div class="btns">
+          ${waBtn(job.id, "hatirlat", "Çekim hatırlatması")}
+          ${waBtn(job.id, "teslim", "Teslim bildirimi")}
+          ${isAdmin() && remaining > 0 ? waBtn(job.id, "odeme", "Kalan ödeme", remaining) : ""}
+          ${waBtn(job.id, "ekip", "Ekibe iş bilgisi")}
+        </div>
+        ${waPhone(job.customer_phone) ? "" : `<p class="subtle">Müşteri telefonu kayıtlı değil; müşteri mesajları numarasız açılır, kişiyi WhatsApp'ta seçersiniz.</p>`}
+      </div>`;
+    const adminHTML = isAdmin() ? `
+      <div class="detail-section">
+        <h4>İş işlemleri</h4>
+        <div class="inline-edit">
+          <label>İş aşaması<select id="detailStatus">${jobStatuses.map(stage => `<option ${job.status === stage ? "selected" : ""}>${stage}</option>`).join("")}</select></label>
+          <button class="btn primary" type="button" data-detail-act="status">Aşamayı kaydet</button>
+        </div>
+        <div class="btns mt">
+          ${delivered || job.status === "Teslime Hazır" ? `<button class="btn" type="button" data-detail-act="delivery">${delivered ? "Teslim edilmedi yap" : "Teslim edildi işaretle"}</button>` : ""}
+          <button class="btn" type="button" data-detail-act="${archived ? "restore" : "hide"}">${archived ? "Ana ekrana al" : "Arşive taşı"}</button>
+          <button class="btn danger" type="button" data-detail-act="delete">İşi sil</button>
+        </div>
+        ${!delivered && job.status !== "Teslime Hazır" ? `<p class="subtle">Teslim edildi işaretlemek için önce aşamayı “Teslime Hazır” yapın.</p>` : ""}
+      </div>` : "";
+
     dialog.innerHTML = `
       <div class="modal-head">
-        <div><p class="eyebrow">KT MEDIA · İŞ DETAYI</p><h3>${escapeHTML(job.title || "İş detayları")}</h3></div>
-        <button class="icon-btn" type="button" id="closeJobDetail">✕</button>
+        <div><h3>${escapeHTML(job.title || "İş detayları")}</h3>
+          <div class="btns mt"><span class="status ${statusClass(job.status)}">${escapeHTML(job.status || "-")}</span><span class="delivery-state ${delivered ? "delivered" : "pending"}">${delivered ? "Teslim edildi" : "Teslim edilmedi"}</span>${archived ? `<span class="badge">Arşivde</span>` : ""}${isLate(job) ? `<span class="badge late">Teslim gecikti</span>` : ""}</div>
+        </div>
+        <button class="icon-btn x" type="button" data-detail-close aria-label="Kapat">✕</button>
       </div>
-      <div class="form-grid" style="margin-top:14px">
-        <div><small class="muted">İş türü</small><p><b>${escapeHTML(job.job_type || "-")}</b></p></div>
-        <div><small class="muted">Operasyon aşaması</small><p><span class="status ${statusClass(job.status)}">${escapeHTML(job.status || "-")}</span></p></div>
-        <div><small class="muted">Çekim tarihi</small><p><b>${formatDate(job.work_date)}</b></p></div>
-        <div><small class="muted">Planlanan teslim tarihi</small><p><b>${formatDate(job.delivery_date)}</b></p></div>
-        <div><small class="muted">Müşteri telefonu</small><p><b>${escapeHTML(job.customer_phone || "-")}</b></p></div>
-        <div><small class="muted">Müşteri e-posta</small><p><b>${escapeHTML(job.customer_email || "-")}</b></p></div>
-        <div><small class="muted">Lokasyon</small><p><b>${escapeHTML(job.location || "-")}</b></p></div>
-        <div><small class="muted">Operasyon ekibi</small><p><b>${escapeHTML(job.assigned_to || "Atanmadı")}</b></p></div>
-        <div class="wide"><small class="muted">Operasyon notları</small><div style="white-space:pre-wrap;background:#faf8f4;border-radius:10px;padding:13px;margin-top:6px">${escapeHTML(job.notes || "Henüz operasyon notu eklenmemiş.")}</div></div>
+      <div class="detail-grid">
+        <div><small>İş türü</small><b>${escapeHTML(job.job_type || "-")}</b></div>
+        <div><small>Çekim tarihi</small><b>${formatDate(job.work_date)}</b></div>
+        <div><small>Planlanan teslim</small><b>${formatDate(job.delivery_date)}</b></div>
+        <div><small>Lokasyon</small><b>${escapeHTML(job.location || "-")}</b></div>
+        <div><small>Müşteri telefonu</small><b>${job.customer_phone ? `<a href="tel:${escapeHTML(job.customer_phone)}">${escapeHTML(job.customer_phone)}</a>` : "-"}</b></div>
+        <div><small>Müşteri e-posta</small><b>${job.customer_email ? `<a href="mailto:${escapeHTML(job.customer_email)}">${escapeHTML(job.customer_email)}</a>` : "-"}</b></div>
+        <div class="wide"><small>Operasyon ekibi</small><div>${assigneeChips(job.assigned_to)}</div></div>
+        <div class="wide"><small>Operasyon notları</small><div class="detail-notes">${escapeHTML(job.notes || "Henüz operasyon notu eklenmemiş.")}</div></div>
       </div>
+      ${waHTML}
       ${financeHTML}
-      <div class="modal-actions"><button class="btn primary" type="button" id="closeJobDetailBottom">Kapat</button></div>
-    `;
-    const close = () => dialog.close();
-    $("#closeJobDetail").addEventListener("click", close);
-    $("#closeJobDetailBottom").addEventListener("click", close);
+      ${adminHTML}
+      <div class="modal-actions"><button class="btn primary" type="button" data-detail-close>Kapat</button></div>`;
+
+    dialog.querySelectorAll("[data-detail-close]").forEach(button => button.addEventListener("click", () => dialog.close()));
+    dialog.querySelectorAll("[data-wa]").forEach(button => button.addEventListener("click", () => openWa(button.dataset.wa, button.dataset.kind, Number(button.dataset.amount || 0))));
+    dialog.querySelectorAll("[data-detail-act]").forEach(button => button.addEventListener("click", async () => {
+      const act = button.dataset.detailAct;
+      const status = dialog.querySelector("#detailStatus")?.value;
+      dialog.close();
+      if (act === "status") return saveJobStatus(job.id, status);
+      if (act === "delivery") return toggleDeliveryStatus(job.id, !delivered);
+      if (act === "hide") return hideJob(job.id);
+      if (act === "restore") return restoreJob(job.id);
+      if (act === "delete") return deleteJob(job.id);
+    }));
     if (!dialog.open) dialog.showModal();
   }
 
+  const STAT_ICONS = { "▣": "cam", "▱": "disk", "▤": "archive", "◔": "disk", "◷": "cal", "◫": "film", "▦": "cal", "✓": "archive", "◌": "archive", "↗": "money", "−": "money", "₺": "money" };
+
   function stat(label, value, note, icon) {
+    const glyph = STAT_ICONS[icon] ? `<svg><use href="#i-${STAT_ICONS[icon]}"/></svg>` : icon;
     return `
       <div class="stat">
         <div class="stat-top">
           <span>${label}</span>
-          <span class="stat-icon">${icon}</span>
+          <span class="stat-icon">${glyph}</span>
         </div>
         <strong>${value}</strong>
         <small>${note}</small>
@@ -588,7 +703,7 @@
       const cap = capacityNumber(drive.capacity), freeSpace = capacityNumber(drive.free_space);
       const usedPct = cap ? Math.max(0, Math.min(100, Math.round((cap-freeSpace)/cap*100))) : 0;
       return `<article class="drive-card">
-        <div class="drive-card-top"><span class="drive-icon">▱</span><div class="drive-card-title"><b>${escapeHTML(drive.drive_name)}</b><small>${escapeHTML(drive.physical_location || "Konum belirtilmedi")}</small></div><span class="pill ${drive.drive_status === "Aktif" ? "green" : ""}">${escapeHTML(drive.drive_status)}</span></div>
+        <div class="drive-card-top"><span class="drive-icon"><svg><use href="#i-disk"/></svg></span><div class="drive-card-title"><b>${escapeHTML(drive.drive_name)}</b><small>${escapeHTML(drive.physical_location || "Konum belirtilmedi")}</small></div><span class="pill ${drive.drive_status === "Aktif" ? "green" : ""}">${escapeHTML(drive.drive_status)}</span></div>
         <div class="drive-capacity"><b>${escapeHTML(drive.capacity || "Kapasite girilmedi")}</b><span>${escapeHTML(drive.free_space || "Boş alan girilmedi")} boş</span></div>
         <div class="capacity-track"><i style="width:${usedPct}%"></i></div>
         <small>${usedPct}% dolu · Seri No: ${escapeHTML(drive.serial_number || "—")}</small>
@@ -651,7 +766,7 @@
       </div>`;
     }).join("") : `<div class="urgent-empty">Henüz acil yapılacak iş eklenmedi.</div>`;
     return `<section class="urgent-panel">
-      <div class="urgent-panel-head"><div><span class="urgent-kicker">GÖREV TAKİBİ</span><h3>⚡ Acil Yapılacaklar</h3><p>${pending} bekleyen iş · ${isAdmin() ? "Tamamlanan işleri Sil ile kaldırabilirsiniz" : "Tamamlanan görevler işaretli görünür"}</p></div><span class="urgent-count">${pending} BEKLEYEN</span></div>
+      <div class="urgent-panel-head"><div><h3>Acil Yapılacaklar</h3><p>${pending} bekleyen iş · ${isAdmin() ? "Tamamlanan işleri Sil ile kaldırabilirsiniz" : "Tamamlanan görevler işaretli görünür"}</p></div><span class="urgent-count">${pending} BEKLEYEN</span></div>
       <form id="urgentTaskForm" class="urgent-task-form"><input name="title" required maxlength="180" placeholder="Örn. Ahmet & Zeynep albümü hazırlanacak"><input name="due_date" type="date" aria-label="Son tarih"><button class="btn urgent-add" type="submit">＋ Ekle</button></form>
       <div class="urgent-task-list">${rows}</div>
     </section>`;
@@ -693,21 +808,17 @@
     const pastPlanned = active.filter(job =>
       job.status === "Planlandı" && job.work_date && job.work_date < today
     );
-    const shoots = active.filter(j =>
-      j.work_date === today
-    );
-    const editing = active.filter(j =>
-      j.status === "Montajda"
-    );
+    const shoots = active.filter(j => j.work_date === today);
+    const editing = active.filter(j => j.status === "Montajda");
+    const firstName = String(profile.display_name || user.email).split(/[\s@]/)[0];
 
     return `
       <div class="welcome">
         <div>
-          <p class="eyebrow">KT MEDIA PRODÜKSİYON</p>
-          <h1>Merhaba, ${escapeHTML(profile.display_name || user.email)} 👋</h1>
-          <p class="muted">Bugünün iş akışına genel bakış.</p>
+          <h1>Merhaba, ${escapeHTML(firstName)}</h1>
+          <p class="muted">${escapeHTML(new Date().toLocaleDateString("tr-TR", { weekday: "long", day: "numeric", month: "long" }))} · Bugünün iş akışına genel bakış.</p>
         </div>
-        <div class="welcome-actions"><a class="btn studio-dashboard-link" href="https://panel.ktmedia.tr/?studio=1" target="_blank" rel="noopener noreferrer">Stüdyo Paneli</a><button class="btn primary" id="dashboardNewJob">＋ Yeni iş oluştur</button></div>
+        <div class="welcome-actions"><a class="btn" href="https://panel.ktmedia.tr/?studio=1" target="_blank" rel="noopener noreferrer">Stüdyo Paneli</a>${isAdmin() ? `<button class="btn primary" id="dashboardNewJob" type="button">＋ Yeni iş oluştur</button>` : ""}</div>
       </div>
 
       <div class="stats-grid">
@@ -719,6 +830,8 @@
 
       ${pastPlanned.length ? `<section class="past-shoot-warning" role="status"><div><b>${pastPlanned.length} işin çekim tarihi geçmiş, aşaması hâlâ “Planlandı”.</b><p>İş aşamalarını kontrol edin; kayıtlar otomatik değiştirilmedi.</p></div><button class="btn" type="button" data-goto="production">İşleri incele</button></section>` : ""}
 
+      ${waCard()}
+
       ${renderUrgentTasks()}
 
       <div class="dashboard-grid">
@@ -727,16 +840,16 @@
             <h3>İş akışı · çekim tarihine göre</h3>
             <span>${active.length} açık kayıt</span>
           </div>
-          ${jobRows(active, { showDelivery: true, showVisibility: true })}
+          ${jobRows(active, { showDelivery: true })}
         </section>
 
         <section class="panel">
           <div class="panel-heading"><h3>Hızlı erişim</h3></div>
           <div class="quick-grid">
-            ${quickLink("calendar", "▦ Takvim", "Çekim tarihlerini görüntüle")}
-            ${quickLink("editing", "◫ Montaj", "Montaj aşamasındaki işler")}
-            ${quickLink("delivery", "⇧ Teslim", "Teslim edilecek işler")}
-            ${quickLink("archive", "▤ Arşiv", "Tamamlanan işleri incele")}
+            ${quickLink("calendar", "Takvim", "Çekim tarihlerini görüntüle")}
+            ${quickLink("editing", "Montaj", "Montaj aşamasındaki işler")}
+            ${quickLink("delivery", "Teslim", "Teslim edilecek işler")}
+            ${quickLink("archive", "Arşiv", "Tamamlanan işleri incele")}
           </div>
         </section>
       </div>
@@ -758,46 +871,42 @@
     const firstDay = new Date(year, month, 1).getDay();
     const days = new Date(year, month + 1, 0).getDate();
     const start = (firstDay + 6) % 7;
+    const today = todayString();
+    const monthPrefix = `${year}-${String(month + 1).padStart(2, "0")}`;
+    const monthLabel = calendarDate.toLocaleDateString("tr-TR", { month: "long", year: "numeric" });
 
     let cells = "";
-    for (let i = 0; i < start; i++) {
-      cells += `<div class="calendar-cell muted"></div>`;
-    }
+    for (let i = 0; i < start; i++) cells += `<div class="calendar-cell blank"></div>`;
 
     for (let day = 1; day <= days; day++) {
-      const date = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+      const date = `${monthPrefix}-${String(day).padStart(2, "0")}`;
       const dayJobs = jobs.filter(j => !isJobArchived(j) && j.work_date === date);
-
       cells += `
-        <div class="calendar-cell">
+        <div class="calendar-cell ${date === today ? "today" : ""}">
           <b>${day}</b>
-          ${dayJobs.map(j => `
-            <div class="calendar-event" title="${escapeHTML(j.title)}">
-              ${escapeHTML(j.title)}
-            </div>
-          `).join("")}
-        </div>
-      `;
+          ${dayJobs.map(j => `<button type="button" class="calendar-event" data-job-detail="${escapeHTML(j.id)}" title="${escapeHTML(j.title)}">${escapeHTML(j.title)}</button>`).join("")}
+          <div class="cal-dots">${dayJobs.map(() => "<i></i>").join("")}</div>
+        </div>`;
     }
+
+    const monthJobs = byShootDate(jobs.filter(j => !isJobArchived(j) && String(j.work_date || "").startsWith(monthPrefix)));
 
     return `
       <section class="panel">
-        <div class="panel-heading">
-          <button class="btn ghost" id="prevMonth">←</button>
-          <h3>${calendarDate.toLocaleDateString("tr-TR", {
-            month: "long", year: "numeric"
-          })}</h3>
-          <button class="btn ghost" id="nextMonth">→</button>
+        <div class="cal-head">
+          <button class="btn ghost" id="prevMonth" type="button" aria-label="Önceki ay">←</button>
+          <h3>${escapeHTML(monthLabel)}</h3>
+          <button class="btn ghost" id="todayMonth" type="button">Bugün</button>
+          <button class="btn ghost" id="nextMonth" type="button" aria-label="Sonraki ay">→</button>
         </div>
         <div class="calendar-grid">
-          ${["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"]
-            .map(d => `<b class="calendar-weekday">${d}</b>`).join("")}
+          ${["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"].map(d => `<b class="calendar-weekday">${d}</b>`).join("")}
           ${cells}
         </div>
       </section>
       <section class="panel">
-        <h3>Yaklaşan çekimler</h3>
-        ${jobRows(visibleJobs())}
+        <div class="panel-heading"><h3>${escapeHTML(monthLabel)} çekimleri</h3><span>${monthJobs.length} iş</span></div>
+        ${jobRows(monthJobs)}
       </section>
     `;
   }
@@ -807,12 +916,11 @@
     const today = todayString();
     const pastPlanned = active.filter(job => job.status === "Planlandı" && job.work_date < today).length;
     const overdue = active.filter(job => !isJobDelivered(job) && job.delivery_date && job.delivery_date < today).length;
-    const stages = ["Planlandı", "Çekim Tamamlandı", "Montajda", "Kontrolde", "Teslime Hazır", "Teslim Edildi"];
     const rows = byShootDate(active);
     return `
       <div class="section-heading">
         <div><h2>Prodüksiyon Merkezi</h2><p class="muted">Çekimden teslimata kadar açık işleri tek listeden yönetin.</p></div>
-        <button class="btn primary" id="productionNewJob">＋ Yeni İş</button>
+        ${isAdmin() ? `<button class="btn primary" id="productionNewJob" type="button">＋ Yeni İş</button>` : ""}
       </div>
       <div class="production-summary">
         <div><b>${active.length}</b><span>Açık iş</span></div>
@@ -824,33 +932,41 @@
       ${pastPlanned ? `<section class="past-shoot-warning production-warning"><div><b>${pastPlanned} işin çekim tarihi geçmiş, aşaması hâlâ “Planlandı”.</b><p>Bu kayıtların durumunu gözden geçirin.</p></div></section>` : ""}
       <section class="panel production-panel">
         <div class="production-filters">
-          <input id="productionSearch" placeholder="İş, müşteri, lokasyon veya ekip ara...">
-          <select id="productionStage"><option value="">Tüm aşamalar</option>${stages.map(stage => `<option>${stage}</option>`).join("")}</select>
-          <select id="productionDue"><option value="">Tüm teslimatlar</option><option value="overdue">Gecikenler</option><option value="upcoming">Önümüzdeki 3 gün</option></select>
-          <select id="productionShoot"><option value="">Tüm çekim tarihleri</option><option value="past-planned">Geçmiş çekim · planlandı</option></select>
+          <input id="productionSearch" type="search" placeholder="İş, müşteri, lokasyon veya ekip ara..." aria-label="Prodüksiyon işlerinde ara">
+          <select id="productionStage" aria-label="Aşama"><option value="">Tüm aşamalar</option>${jobStatuses.map(stage => `<option>${stage}</option>`).join("")}</select>
+          <select id="productionDue" aria-label="Teslim"><option value="">Tüm teslimatlar</option><option value="overdue">Gecikenler</option><option value="upcoming">Önümüzdeki 3 gün</option></select>
+          <select id="productionShoot" aria-label="Çekim tarihi"><option value="">Tüm çekim tarihleri</option><option value="past-planned">Geçmiş çekim · planlandı</option></select>
         </div>
         <p class="production-count" id="productionCount">${rows.length} iş listeleniyor</p>
-        <div class="table-wrap"><table class="data-table production-table"><thead><tr><th>İş / Müşteri</th><th>Çekim tarihi</th><th>Ekip</th><th>Aşama</th><th>Teslim durumu</th><th>Teslim tarihi</th><th>Detay</th></tr></thead><tbody id="productionRows">${productionTableRows(rows)}</tbody></table></div>
-      </section>
-      <div id="productionDetail"></div>`;
+        <div id="productionRows">${productionTableRows(rows)}</div>
+      </section>`;
   }
 
   function productionTableRows(list) {
-    if (!list.length) return `<tr><td colspan="7"><div class="empty">Bu filtreye uygun iş bulunamadı.</div></td></tr>`;
-    return list.map(job => {
-      const late = !isJobDelivered(job) && job.delivery_date && job.delivery_date < todayString();
-      return `<tr><td><b>${escapeHTML(job.title || "İsimsiz iş")}</b><small class="production-sub">${escapeHTML(job.job_type || "İş")}${job.location ? " · " + escapeHTML(job.location) : ""}</small></td><td>${formatDate(job.work_date)}</td><td>${job.assigned_to ? job.assigned_to.split(",").map(name => `<span class="assignment-chip">${escapeHTML(name.trim())}</span>`).join(" ") : `<span class="muted">Atanmadı</span>`}</td><td><span class="status ${statusClass(job.status)}">${escapeHTML(job.status || "Durum yok")}</span></td><td><span class="delivery-state ${isJobDelivered(job) ? "delivered" : "pending"}">${isJobDelivered(job) ? "Teslim Edildi" : "Teslim Edilmedi"}</span></td><td>${late ? `<b class="production-late">Gecikti · </b>` : ""}${formatDate(job.delivery_date)}</td><td><button class="btn ghost" type="button" data-production-detail="${escapeHTML(job.id)}">İşi Aç</button></td></tr>`;
-    }).join("");
+    if (!list.length) return `<div class="empty">Bu filtreye uygun iş bulunamadı.</div>`;
+    return `<div class="list">${list.map(job => {
+      const meta = [job.job_type || "İş", job.location, job.delivery_date ? "Teslim " + formatDate(job.delivery_date) : ""]
+        .filter(Boolean).map(escapeHTML).join(" · ");
+      return `
+        <div class="row clickable" role="button" tabindex="0" data-job-detail="${escapeHTML(job.id)}">
+          ${dateChip(job.work_date)}
+          <div class="grow"><div class="t">${escapeHTML(job.title || "İsimsiz iş")}</div><div class="m">${meta}</div><div>${assigneeChips(job.assigned_to)}</div></div>
+          <div class="r">
+            <span class="status ${statusClass(job.status)}">${escapeHTML(job.status || "Durum yok")}</span>
+            <span class="delivery-state ${isJobDelivered(job) ? "delivered" : "pending"}">${isJobDelivered(job) ? "Teslim edildi" : "Teslim edilmedi"}</span>
+            ${isLate(job) ? `<span class="badge late">Gecikti</span>` : ""}
+          </div>
+        </div>`;
+    }).join("")}</div>`;
   }
 
-  function productionDetailHTML(job) {
-    return `<section class="panel production-detail"><div class="section-heading"><div><h3>${escapeHTML(job.title)}</h3><p class="muted">İş aşaması ve teslim durumu</p></div><button class="btn ghost" type="button" id="closeProductionDetail">Kapat</button></div>
-      <div class="production-detail-grid">
-        <div><small>İş türü</small><b>${escapeHTML(job.job_type || "-")}</b></div><div><small>Çekim tarihi</small><b>${formatDate(job.work_date)}</b></div><div><small>Planlanan teslim</small><b>${formatDate(job.delivery_date)}</b></div>
-        <div><small>Lokasyon</small><b>${escapeHTML(job.location || "-")}</b></div><div><small>Atanan ekip</small><b>${escapeHTML(job.assigned_to || "Atanmadı")}</b></div><div><small>Teslim durumu</small><b>${isJobDelivered(job) ? "Teslim Edildi" : "Teslim Edilmedi"}</b></div>
-      </div><div class="production-notes"><small>İş notları</small><p>${escapeHTML(job.notes || "Henüz not eklenmemiş.")}</p></div>
-      ${isAdmin() ? `<div class="production-status-edit"><label for="productionStatusSelect">İş aşamasını değiştir</label><select id="productionStatusSelect">${jobStatuses.map(stage => `<option value="${stage}" ${job.status === stage ? "selected" : ""}>${stage}</option>`).join("")}</select><button class="btn primary" id="saveProductionStatus" data-job-id="${escapeHTML(job.id)}">Aşamayı Kaydet</button></div>` : ""}
-      <p class="muted production-hint">İş bedeli ve ödeme bilgileri bu ekranda gösterilmez.</p></section>`;
+  function bindDetailRows(root) {
+    root.querySelectorAll("[data-job-detail]").forEach(element => {
+      element.addEventListener("click", () => openJobDetails(element.dataset.jobDetail));
+      if (element.tagName !== "BUTTON") element.addEventListener("keydown", event => {
+        if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openJobDetails(element.dataset.jobDetail); }
+      });
+    });
   }
 
   function bindProductionCenter() {
@@ -872,41 +988,16 @@
         }
         return true;
       });
-      document.getElementById("productionRows").innerHTML = productionTableRows(filtered);
+      const container = document.getElementById("productionRows");
+      container.innerHTML = productionTableRows(filtered);
       document.getElementById("productionCount").textContent = `${filtered.length} iş listeleniyor`;
-      bindProductionRows();
+      bindDetailRows(container);
     };
     ["productionSearch", "productionStage", "productionDue", "productionShoot"].forEach(id => {
       const element = document.getElementById(id);
       element?.addEventListener(id === "productionSearch" ? "input" : "change", apply);
     });
     document.getElementById("productionNewJob")?.addEventListener("click", openJobDialog);
-    bindProductionRows();
-  }
-
-  function bindProductionRows() {
-    document.querySelectorAll("[data-production-detail]").forEach(button => button.addEventListener("click", () => {
-      const job = jobs.find(item => String(item.id) === String(button.dataset.productionDetail));
-      const panel = document.getElementById("productionDetail");
-      if (!job || !panel) return;
-      panel.innerHTML = productionDetailHTML(job);
-      document.getElementById("closeProductionDetail")?.addEventListener("click", () => panel.replaceChildren());
-      document.getElementById("saveProductionStatus")?.addEventListener("click", async event => {
-        if (!isAdmin()) return;
-        const id = event.currentTarget.dataset.jobId;
-        const status = document.getElementById("productionStatusSelect")?.value;
-        const currentJob = jobs.find(item => String(item.id) === String(id));
-        const update = { status };
-        if (status === "Teslim Edildi") Object.assign(update, { delivery_completed: true, is_archived: true });
-        else if (currentJob?.status === "Teslim Edildi") Object.assign(update, { delivery_completed: false, is_archived: false });
-        const { error } = await client.from("jobs").update(update).eq("id", id);
-        if (error) return toast("Aşama güncellenemedi: " + error.message);
-        await loadJobs();
-        await render();
-        toast("İş aşaması güncellendi.");
-      });
-      panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    }));
   }
 
   function renderJobs() {
@@ -918,10 +1009,10 @@
         </div>
         <div class="section-actions" style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn" id="exportJobsExcel" type="button">⇩ Tüm Kayıtları Excel'e Aktar</button>
-          <button class="btn primary" id="jobsNewJob">＋ Yeni İş</button>
+          ${isAdmin() ? `<button class="btn primary" id="jobsNewJob" type="button">＋ Yeni İş</button>` : ""}
         </div>
       </div>
-      ${jobRows(visibleJobs(), { showDelivery: true, showVisibility: true })}
+      <section class="panel">${jobRows(visibleJobs(), { showDelivery: true })}</section>
     `;
   }
 
@@ -941,7 +1032,7 @@
         ${stat("Teslim edildi", deliveredCount, "Tamamlanan teslimatlar", "✓")}
         ${stat("Gizlenen", hiddenCount, "Teslim bekleyen işler", "◌")}
       </div>
-      ${jobRows(archived, { showDelivery: true, showVisibility: true, archived: true })}
+      <section class="panel">${jobRows(archived, { showDelivery: true, archived: true })}</section>
       <p class="archive-note">Arşiv durumu ekip genelinde saklanır. İş kaydı silinmediği için finans ve harddisk bağlantıları korunur.</p>
     `;
   }
@@ -979,9 +1070,9 @@
           isJobArchived(job) ? "Arşivde" : "Aktif", job.delivery_date || "", job.notes || ""
         ];
       });
-      const csvText = "\\uFEFF" + [headers, ...rows].map(row =>
+      const csvText = "﻿" + [headers, ...rows].map(row =>
         row.map(value => '"' + String(value ?? "").replace(/"/g, '""') + '"').join(";")
-      ).join("\\r\\n");
+      ).join("\r\n");
       const blob = new Blob([csvText], { type: "text/csv;charset=utf-8;" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
@@ -1007,7 +1098,7 @@
           <p class="muted">${description}</p>
         </div>
       </div>
-      ${jobRows(list)}
+      <section class="panel">${jobRows(list)}</section>
     `;
   }
 
@@ -1037,10 +1128,10 @@
         <p class="muted">Teslim tarihlerini otomatik kontrol eder. Gecikmeler iş durumundan bağımsız hesaplanır.</p></div>
       </div>
       <div class="stats-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px">
-        ${card("Gecikmiş işler", overdue.length, "Teslim tarihi geçmiş", "#d94b42")}
-        ${card("Yaklaşan teslimat", upcoming.length, "Önümüzdeki 3 gün", "#c59a50")}
-        ${card("Teslime hazır", ready.length, "Teslim bekliyor", "#438b68")}
-        ${card("Teslim edildi", delivered.length, "Tamamlanan işler", "#6b829c")}
+        ${card("Gecikmiş işler", overdue.length, "Teslim tarihi geçmiş", "var(--bad)")}
+        ${card("Yaklaşan teslimat", upcoming.length, "Önümüzdeki 3 gün", "var(--warn)")}
+        ${card("Teslime hazır", ready.length, "Teslim bekliyor", "var(--ok)")}
+        ${card("Teslim edildi", delivered.length, "Tamamlanan işler", "var(--info)")}
       </div>
       ${section("Gecikmiş İşler", "Teslim tarihi geçmiş ve henüz teslim edilmemiş kayıtlar.", overdue, "Gecikmiş iş bulunmuyor. Harika!")}
       ${section("Yaklaşan Teslimatlar", "Bugün veya önümüzdeki 3 gün içinde teslim edilmesi gereken işler.", upcoming, "Önümüzdeki 3 gün için teslimat yok.")}
@@ -1160,7 +1251,7 @@
           <button class="btn primary" type="submit">Gideri kaydet</button></form></section>
       </div>
       <section class="panel"><div class="panel-heading"><h3>Müşteri bazlı bekleyen alacaklar</h3><b>${outstanding.length} müşteri / iş</b></div>
-        ${outstanding.length ? `<div class="table-wrap"><table class="data-table"><thead><tr><th>Müşteri / iş</th><th>İş tarihi</th><th>İletişim</th><th>İş bedeli</th><th>Ödenen</th><th>Kalan alacak</th></tr></thead><tbody>${outstanding.map(j=>{const paid=receivedByJob[j.id]||0;return `<tr><td><b>${escapeHTML(j.title)}</b></td><td>${formatDate(j.work_date)}</td><td>${escapeHTML(j.customer_phone||"-")}<br>${escapeHTML(j.customer_email||"")}</td><td>${money(financeJobFees[String(j.id)]||0)}</td><td>${money(paid)}</td><td><b>${money(Math.max(0,Number(financeJobFees[String(j.id)]||0)-paid))}</b></td></tr>`}).join("")}</tbody></table></div>`:`<div class="empty">Bekleyen alacak bulunmuyor.</div>`}
+        ${outstanding.length ? `<div class="table-wrap"><table class="data-table"><thead><tr><th>Müşteri / iş</th><th>İş tarihi</th><th>İletişim</th><th class="num">İş bedeli</th><th class="num">Ödenen</th><th class="num">Kalan alacak</th><th>WhatsApp</th></tr></thead><tbody>${outstanding.map(j=>{const paid=receivedByJob[j.id]||0;return `<tr><td><b>${escapeHTML(j.title)}</b></td><td>${formatDate(j.work_date)}</td><td>${escapeHTML(j.customer_phone||"-")}<br>${escapeHTML(j.customer_email||"")}</td><td class="num">${money(financeJobFees[String(j.id)]||0)}</td><td class="num">${money(paid)}</td><td class="num"><b>${money(Math.max(0,Number(financeJobFees[String(j.id)]||0)-paid))}</b></td><td>${waBtn(j.id,"odeme","Hatırlat",Math.max(0,Number(financeJobFees[String(j.id)]||0)-paid))}</td></tr>`}).join("")}</tbody></table></div>`:`<div class="empty">Bekleyen alacak bulunmuyor.</div>`}
       </section>
       <section class="panel"><div class="panel-heading"><div><h3>Tahsilat ve gider geçmişi</h3><small class="muted">Her kayıt için müşteri, tarih ve silme işlemi</small></div></div>
         <div class="finance-form" style="margin-bottom:14px"><label>Başlangıç tarihi<input id="financeExportFrom" type="date" value="${currentMonth}-01"></label><label>Bitiş tarihi<input id="financeExportTo" type="date" value="${today}"></label><button class="btn primary" id="exportFinanceBtn" type="button">Excel raporu indir</button></div>
@@ -1206,7 +1297,9 @@
   }
 
   async function render() {
-    $("#pageTitle").textContent = pageTitles[page] || "Genel Bakış";
+    const title = pageTitles[page] || "Genel Bakış";
+    $("#pageTitle").textContent = title;
+    document.title = `${title} · KT MEDIA`;
 
     let html = "";
 
@@ -1238,11 +1331,30 @@
 
     $("#content").innerHTML = html;
 
-    document.querySelectorAll(".nav-item").forEach(button => {
-      button.classList.toggle("active", button.dataset.page === page);
+    document.querySelectorAll("[data-page]").forEach(element => {
+      element.classList.toggle("active", element.dataset.page === page);
     });
+    $("#moreBtn")?.classList.toggle("active", !["dashboard", "calendar", "jobs", "production"].includes(page));
+    if ($("#moreSheet")?.open) $("#moreSheet").close();
 
     bindPageEvents();
+  }
+
+  const pageFromHash = () => {
+    const name = location.hash.replace(/^#\/?/, "").split(/[/?]/)[0];
+    return pageTitles[name] ? name : "dashboard";
+  };
+  let skipHashChange = false;
+
+  async function go(target) {
+    if (!pageTitles[target] || (target === "finance" && !isAdmin())) target = "dashboard";
+    page = target;
+    if (location.hash !== "#/" + target) {
+      skipHashChange = true;
+      location.hash = "#/" + target;
+    }
+    window.scrollTo(0, 0);
+    await render();
   }
 
   async function loadTeamMembers() {
@@ -1332,9 +1444,8 @@
     await loadNotifications();
     subscribeToNotifications();
     const requestedJobId = new URLSearchParams(location.search).get("job_id");
-    if (requestedJobId) page = "jobs";
-    await render();
-    if (requestedJobId) focusJob(requestedJobId);
+    await go(requestedJobId ? "jobs" : pageFromHash());
+    if (requestedJobId) await focusJob(requestedJobId);
   }
 
   async function authSubmit(event) {
@@ -1628,15 +1739,27 @@
     });
 
     document.querySelectorAll("[data-goto]").forEach(button => {
-      button.addEventListener("click", async () => {
-        page = button.dataset.goto;
-        await render();
+      button.addEventListener("click", () => go(button.dataset.goto));
+    });
+
+    document.querySelectorAll("#content [data-wa]").forEach(button => {
+      button.addEventListener("click", event => {
+        event.stopPropagation();
+        openWa(button.dataset.wa, button.dataset.kind, Number(button.dataset.amount || 0));
       });
     });
 
-    document.querySelectorAll("[data-job-detail]").forEach(button => {
-      button.addEventListener("click", () => openJobDetails(button.dataset.jobDetail));
+    $("#remindDaysSelect")?.addEventListener("change", event => {
+      store.set("remindDays", Number(event.target.value));
+      render();
     });
+
+    $("#todayMonth")?.addEventListener("click", async () => {
+      calendarDate = new Date();
+      await render();
+    });
+
+    bindDetailRows($("#content"));
 
     document.querySelectorAll("[data-delivery-toggle]").forEach(button => {
       button.addEventListener("click", () => toggleDeliveryStatus(button.dataset.deliveryToggle, button.dataset.delivered === "true"));
@@ -1684,21 +1807,31 @@
     });
 
     $("#newJobBtn").addEventListener("click", openJobDialog);
+    $("#fabNewJob")?.addEventListener("click", openJobDialog);
 
-    $("#logoutBtn").addEventListener("click", async () => {
+    const logout = async () => {
       await client.auth.signOut();
       location.reload();
+    };
+    $("#logoutBtn").addEventListener("click", logout);
+    $("#moreLogout")?.addEventListener("click", logout);
+
+    const moreSheet = $("#moreSheet");
+    $("#moreBtn")?.addEventListener("click", () => moreSheet.showModal());
+    moreSheet?.addEventListener("click", event => {
+      if (event.target === moreSheet || event.target.closest("a, [data-close-more]")) moreSheet.close();
     });
 
-    $("#nav").addEventListener("click", async event => {
-      const button = event.target.closest("[data-page]");
-      if (!button) return;
+    ["jobDialog", "jobDetailDialog", "waDialog"].forEach(id => {
+      const dialog = document.getElementById(id);
+      dialog?.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
+    });
 
-      const target = button.dataset.page;
-      if (target === "finance" && !isAdmin()) return;
-
-      page = target;
-      await render();
+    window.addEventListener("hashchange", () => {
+      if (skipHashChange) { skipHashChange = false; return; }
+      if (!user || !profile) return;
+      const target = pageFromHash();
+      if (target !== page) go(target);
     });
 
     $("#globalSearch").addEventListener("input", event => {
@@ -1710,9 +1843,8 @@
       );
 
       if (query) {
-        page = "jobs";
         $("#pageTitle").textContent = "Arama Sonuçları";
-        $("#content").innerHTML = jobRows(filtered, { showDelivery: true, showVisibility: true });
+        $("#content").innerHTML = `<section class="panel"><div class="panel-heading"><h3>“${escapeHTML(event.target.value)}” için sonuçlar</h3><span>${filtered.length} iş</span></div>${jobRows(filtered, { showDelivery: true })}</section>`;
         bindPageEvents();
       } else {
         render();
