@@ -46,7 +46,7 @@ Vault değerini terminal belleğinde tutup Edge Function secret'ına aktarın. A
 (
   set +x
   set -o pipefail
-  cron_secret="$(npm exec --yes --package=supabase@latest -- supabase db query --remote=rxqndfcscmzaexbcpdvm --output-format json "select decrypted_secret from vault.decrypted_secrets where name = 'reminder_cron_secret';" | python3 -c 'import json,sys; d=json.load(sys.stdin); r=d if isinstance(d,list) else d.get("rows",[]); print(r[0]["decrypted_secret"] if r else "")')"
+  cron_secret="$(npm exec --yes --package=supabase@latest -- supabase db query --remote=rxqndfcscmzaexbcpdvm --output json "select decrypted_secret from vault.decrypted_secrets where name = 'reminder_cron_secret';" | python3 -c 'import json,sys; d=json.load(sys.stdin); r=d if isinstance(d,list) else d.get("rows",[]); print(r[0]["decrypted_secret"] if r else "")')"
   if [ -z "$cron_secret" ]; then echo "Vault sırrı okunamadı; CRON_SECRET ayarlanmadı."; exit 1; fi
   npm exec --yes --package=supabase@latest -- supabase secrets set "CRON_SECRET=$cron_secret" --remote=rxqndfcscmzaexbcpdvm
   unset cron_secret
