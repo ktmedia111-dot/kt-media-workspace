@@ -309,8 +309,21 @@
     return [...list].sort((a, b) => (a.work_date || "").localeCompare(b.work_date || ""));
   }
 
+  // Yapılacak sırası: bugün ve sonrası yakından uzağa, ardından geçmiş çekimler en yeniden eskiye; tarihsizler en sonda
+  function byNearest(list) {
+    const today = todayString();
+    const rank = job => !job.work_date ? 2 : job.work_date >= today ? 0 : 1;
+    return [...list].sort((a, b) => {
+      const ra = rank(a), rb = rank(b);
+      if (ra !== rb) return ra - rb;
+      if (ra === 0) return a.work_date.localeCompare(b.work_date);
+      if (ra === 1) return b.work_date.localeCompare(a.work_date);
+      return 0;
+    });
+  }
+
   function visibleJobs() {
-    return byShootDate(jobs.filter(job => !isJobArchived(job)));
+    return byNearest(jobs.filter(job => !isJobArchived(job)));
   }
 
   function archivedJobs() {
@@ -916,7 +929,7 @@
     const today = todayString();
     const pastPlanned = active.filter(job => job.status === "Planlandı" && job.work_date < today).length;
     const overdue = active.filter(job => !isJobDelivered(job) && job.delivery_date && job.delivery_date < today).length;
-    const rows = byShootDate(active);
+    const rows = active;
     return `
       <div class="section-heading">
         <div><h2>Prodüksiyon Merkezi</h2><p class="muted">Çekimden teslimata kadar açık işleri tek listeden yönetin.</p></div>
@@ -1090,7 +1103,7 @@
   }
 
   function renderStage(status, title, description) {
-    const list = byShootDate(jobs.filter(j => !isJobArchived(j) && j.status === status));
+    const list = byNearest(jobs.filter(j => !isJobArchived(j) && j.status === status));
     return `
       <div class="section-heading">
         <div>
