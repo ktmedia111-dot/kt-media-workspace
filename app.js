@@ -2,6 +2,12 @@
 (() => {
   "use strict";
 
+  try {
+    if (window.top !== window.self) window.top.location = window.location.href;
+  } catch (_) {
+    document.documentElement.style.display = "none";
+  }
+
   const config = window.KT_SUPABASE_CONFIG || {};
   const client = window.supabase?.createClient(
     config.url,
