@@ -14,6 +14,8 @@
 import { createClient } from "npm:@supabase/supabase-js@2.49.4";
 import webpush from "npm:web-push@3.6.7";
 
+const WORKSPACE_MANAGER_USER_ID = "9c5def37-f52f-4716-ac2c-41c73bd172ef";
+
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
@@ -53,7 +55,7 @@ Deno.serve(async (req) => {
   if (!due.length) return json({ due: 0, days, admins: 0, pushed: 0, removed: 0, inApp: "skipped" });
 
   const { data: admins, error: adminError } = await db
-    .from("profiles").select("id").eq("role", "admin").eq("approved", true).or("active.is.null,active.eq.true");
+    .from("profiles").select("id").eq("id", WORKSPACE_MANAGER_USER_ID).eq("role", "admin").eq("approved", true).or("active.is.null,active.eq.true");
   if (adminError) return json({ error: adminError.message }, 500);
   const adminIds = (admins ?? []).map((admin) => admin.id);
   if (!adminIds.length) return json({ due: due.length, days, admins: 0, pushed: 0, removed: 0, inApp: "no_active_admins" });

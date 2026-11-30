@@ -18,6 +18,7 @@
 
   let user = null;
   let profile = null;
+  const WORKSPACE_MANAGER_USER_ID = "9c5def37-f52f-4716-ac2c-41c73bd172ef";
   let jobs = [];
   let financeEntries = [];
   let financeJobFees = {};
@@ -92,6 +93,8 @@
     })[char]);
 
   const isAdmin = () =>
+    user?.id === WORKSPACE_MANAGER_USER_ID &&
+    profile?.id === WORKSPACE_MANAGER_USER_ID &&
     profile?.role === "admin" && profile?.approved === true && profile?.active !== false;
 
   const STUDIO_PANEL_ORIGIN = "https://panel.ktmedia.tr";
@@ -919,7 +922,7 @@
           <h1>Merhaba, ${escapeHTML(firstName)}</h1>
           <p class="muted">${escapeHTML(new Date().toLocaleDateString("tr-TR", { weekday: "long", day: "numeric", month: "long" }))} · Bugünün iş akışına genel bakış.</p>
         </div>
-        <div class="welcome-actions"><a class="btn" href="https://panel.ktmedia.tr/?studio=1" target="ktmedia-studio-panel" data-studio-panel>Stüdyo Paneli</a>${isAdmin() ? `<button class="btn primary" id="dashboardNewJob" type="button">＋ Yeni iş oluştur</button>` : ""}</div>
+        <div class="welcome-actions">${isAdmin() ? `<a class="btn" href="https://panel.ktmedia.tr/?studio=1" target="ktmedia-studio-panel" data-studio-panel>Stüdyo Paneli</a><button class="btn primary" id="dashboardNewJob" type="button">＋ Yeni iş oluştur</button>` : ""}</div>
       </div>
 
       <div class="stats-grid">
@@ -1260,7 +1263,7 @@
         ${data.map(person => {
           const active = person.active !== false;
           const isSelf = person.id === user.id;
-          const isOtherAdmin = person.role === "admin" && !isSelf;
+          const isOtherAdmin = person.id === WORKSPACE_MANAGER_USER_ID && !isSelf;
           return `
             <div class="team-row">
               <div>
@@ -1799,7 +1802,7 @@
   async function deactivateMember(id, memberName) {
     if (!isAdmin() || id === user.id) return;
     if (!confirm(`${memberName} adlı ekip üyesinin erişimini kapatmak istiyor musunuz?\n\nEski iş kayıtları ve geçmiş görev bilgileri korunacaktır.`)) return;
-    const { error } = await client.from("profiles").update({ active: false }).eq("id", id).neq("role", "admin");
+    const { error } = await client.from("profiles").update({ active: false }).eq("id", id).neq("id", WORKSPACE_MANAGER_USER_ID);
     if (error) { toast("Ekip üyesi devre dışı bırakılamadı: " + error.message); return; }
     await loadTeamMembers(); await render();
     toast("Ekip üyesinin erişimi kapatıldı. Eski iş kayıtları korundu.");
@@ -1808,7 +1811,7 @@
   async function reactivateMember(id) {
     if (!isAdmin()) return;
     if (!confirm("Bu ekip üyesinin erişimini yeniden açmak istiyor musunuz?")) return;
-    const { error } = await client.from("profiles").update({ active: true }).eq("id", id).neq("role", "admin");
+    const { error } = await client.from("profiles").update({ active: true }).eq("id", id).neq("id", WORKSPACE_MANAGER_USER_ID);
     if (error) { toast("Ekip üyesi yeniden etkinleştirilemedi: " + error.message); return; }
     await render();
     toast("Ekip üyesi yeniden etkinleştirildi. Onay durumu ayrıca kontrol edilmelidir.");
