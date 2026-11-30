@@ -345,6 +345,16 @@
     return new Date(date + "T12:00:00").toLocaleDateString("tr-TR");
   }
 
+  function plannedDeliveryDate(workDate) {
+    const delivery = new Date(workDate + "T12:00:00");
+    delivery.setDate(delivery.getDate() + 15);
+    return [
+      delivery.getFullYear(),
+      String(delivery.getMonth() + 1).padStart(2, "0"),
+      String(delivery.getDate()).padStart(2, "0")
+    ].join("-");
+  }
+
   function todayString() {
     const d = new Date();
     const offset = d.getTimezoneOffset();
@@ -663,6 +673,18 @@
     toast("İş aşaması güncellendi.");
   }
 
+  async function saveJobWorkDate(id, workDate) {
+    if (!isAdmin()) throw new Error("Tarih değiştirmek için yönetici yetkisi gerekiyor.");
+    const { error } = await client.from("jobs").update({
+      work_date: workDate,
+      delivery_date: plannedDeliveryDate(workDate)
+    }).eq("id", id);
+    if (error) throw error;
+    await loadJobs();
+    await render();
+    await openJobDetails(id);
+  }
+
   async function openJobDetails(id) {
     const job = jobs.find(item => String(item.id) === String(id));
     if (!job) return toast("İş kaydı bulunamadı.");
@@ -728,6 +750,24 @@
         ${!delivered && job.status !== "Teslime Hazır" ? `<p class="subtle">Teslim edildi işaretlemek için önce aşamayı “Teslime Hazır” yapın.</p>` : ""}
       </div>` : "";
 
+    const workDateHTML = isAdmin() ? `
+      <div class="detail-date-card">
+        <div class="detail-date-head">
+          <div><small>Çekim tarihi</small><b>${formatDate(job.work_date)}</b></div>
+          <button class="btn ghost sm" type="button" data-work-date-edit aria-expanded="false" aria-controls="detailWorkDateForm">Tarihi düzenle</button>
+        </div>
+        <form id="detailWorkDateForm" class="detail-date-editor hidden">
+          <label for="detailWorkDate">Yeni çekim tarihi</label>
+          <input id="detailWorkDate" name="work_date" type="date" value="${escapeHTML(job.work_date || "")}" required aria-describedby="detailWorkDateHelp detailWorkDateError">
+          <small id="detailWorkDateHelp">Planlanan teslim tarihi de 15 gün sonrasına alınır.</small>
+          <p id="detailWorkDateError" class="detail-date-error hidden" role="alert"></p>
+          <div class="detail-date-actions">
+            <button class="btn primary" type="submit" data-work-date-save>Kaydet</button>
+            <button class="btn ghost" type="button" data-work-date-cancel>Vazgeç</button>
+          </div>
+        </form>
+      </div>` : `<div><small>Çekim tarihi</small><b>${formatDate(job.work_date)}</b></div>`;
+
     dialog.innerHTML = `
       <div class="modal-head">
         <div><h3>${escapeHTML(job.title || "İş detayları")}</h3>
@@ -737,7 +777,7 @@
       </div>
       <div class="detail-grid">
         <div><small>İş türü</small><b>${escapeHTML(job.job_type || "-")}</b></div>
-        <div><small>Çekim tarihi</small><b>${formatDate(job.work_date)}</b></div>
+        ${workDateHTML}
         <div><small>Planlanan teslim</small><b>${formatDate(job.delivery_date)}</b></div>
         <div><small>Lokasyon</small><b>${escapeHTML(job.location || "-")}</b></div>
         <div><small>Müşteri telefonu</small><b>${job.customer_phone ? `<a href="tel:${escapeHTML(job.customer_phone)}">${escapeHTML(job.customer_phone)}</a>` : "-"}</b></div>
@@ -752,6 +792,56 @@
 
     dialog.querySelectorAll("[data-detail-close]").forEach(button => button.addEventListener("click", () => dialog.close()));
     dialog.querySelectorAll("[data-wa]").forEach(button => button.addEventListener("click", () => openWa(button.dataset.wa, button.dataset.kind, Number(button.dataset.amount || 0))));
+    const workDateEditButton = dialog.querySelector("[data-work-date-edit]");
+    const workDateForm = dialog.querySelector("#detailWorkDateForm");
+    const workDateInput = workDateForm?.querySelector("[name=work_date]");
+    const workDateError = workDateForm?.querySelector("#detailWorkDateError");
+    workDateEditButton?.addEventListener("click", () => {
+      workDateForm.classList.remove("hidden");
+      workDateEditButton.setAttribute("aria-expanded", "true");
+      workDateInput.focus();
+    });
+    workDateForm?.querySelector("[data-work-date-cancel]")?.addEventListener("click", () => {
+      workDateInput.value = job.work_date || "";
+      workDateInput.removeAttribute("aria-invalid");
+      workDateError.classList.add("hidden");
+      workDateForm.classList.add("hidden");
+      workDateEditButton.setAttribute("aria-expanded", "false");
+      workDateEditButton.focus();
+    });
+    workDateForm?.addEventListener("submit", async event => {
+      event.preventDefault();
+      const nextDate = workDateInput.value;
+      if (!nextDate) {
+        workDateInput.setAttribute("aria-invalid", "true");
+        workDateError.textContent = "Çekim tarihi seçmelisiniz.";
+        workDateError.classList.remove("hidden");
+        workDateInput.focus();
+        return;
+      }
+      if (nextDate === job.work_date) {
+        workDateForm.querySelector("[data-work-date-cancel]").click();
+        return;
+      }
+
+      const saveButton = workDateForm.querySelector("[data-work-date-save]");
+      saveButton.disabled = true;
+      saveButton.textContent = "Kaydediliyor…";
+      workDateInput.removeAttribute("aria-invalid");
+      workDateError.classList.add("hidden");
+      try {
+        await saveJobWorkDate(job.id, nextDate);
+        toast("Çekim tarihi ve planlanan teslim güncellendi.");
+      } catch (error) {
+        workDateInput.setAttribute("aria-invalid", "true");
+        workDateError.textContent = "Tarih kaydedilemedi: " + error.message;
+        workDateError.classList.remove("hidden");
+        workDateInput.focus();
+      } finally {
+        saveButton.disabled = false;
+        saveButton.textContent = "Kaydet";
+      }
+    });
     dialog.querySelectorAll("[data-detail-act]").forEach(button => button.addEventListener("click", async () => {
       const act = button.dataset.detailAct;
       const status = dialog.querySelector("#detailStatus")?.value;
@@ -1637,13 +1727,7 @@
       return;
     }
 
-    const delivery = new Date(workDate + "T12:00:00");
-    delivery.setDate(delivery.getDate() + 15);
-    const deliveryDate = [
-      delivery.getFullYear(),
-      String(delivery.getMonth() + 1).padStart(2, "0"),
-      String(delivery.getDate()).padStart(2, "0")
-    ].join("-");
+    const deliveryDate = plannedDeliveryDate(workDate);
 
     const record = {
       title: form.get("title").trim(),

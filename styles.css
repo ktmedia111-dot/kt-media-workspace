@@ -220,6 +220,15 @@ button.row:hover,a.row:hover,.row.clickable:hover{background:var(--accent-soft);
 .money b{font-size:17px;font-variant-numeric:tabular-nums}
 .inline-edit{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap}
 .inline-edit label{margin:0;flex:1;min-width:180px}
+.detail-date-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.detail-date-head>div{min-width:0}
+.detail-date-head .btn,.detail-date-actions .btn{min-height:44px}
+.detail-date-editor{display:grid;gap:8px;margin-top:10px}
+.detail-date-editor label{margin:0}
+.detail-date-editor input{min-width:0}
+.detail-date-editor>small{font-size:12px}
+.detail-date-actions{display:flex;gap:8px;flex-wrap:wrap}
+.detail-date-error{margin:0;color:var(--bad);font-size:13px}
 
 /* bildirimler */
 .notif-area{position:relative;display:inline-flex}
