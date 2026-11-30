@@ -48,7 +48,7 @@
     try {
       const permission = await Notification.requestPermission();
       if (permission !== "granted") return toast("Bildirim izni verilmedi.");
-      const registration = await navigator.serviceWorker.register("./service-worker.js");
+      const registration = await navigator.serviceWorker.register("./service-worker.js?v=2.4.0");
       const subscription = await registration.pushManager.getSubscription() || await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY) });
       const { error } = await client.from("push_subscriptions").upsert({ user_id: user.id, endpoint: subscription.endpoint, subscription: subscription.toJSON(), updated_at: new Date().toISOString() }, { onConflict: "user_id,endpoint" });
       if (error) throw error;
@@ -1542,7 +1542,7 @@
       el.classList.toggle("hidden", !isAdmin());
     });
 
-    if ("serviceWorker" in navigator) navigator.serviceWorker.register("./service-worker.js").catch(console.error);
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("./service-worker.js?v=2.4.0").catch(console.error);
     await loadTeamMembers();
     await loadJobs();
     try { await loadMessagingState(); } catch (error) { console.error("Mesaj kayıtları yüklenemedi:", error); }

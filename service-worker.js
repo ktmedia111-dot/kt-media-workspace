@@ -1,7 +1,7 @@
 self.addEventListener("push", event => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch (_) { data = { title: "KT Media", body: event.data ? event.data.text() : "Yeni iş atandı." }; }
-  event.waitUntil(self.registration.showNotification(data.title || "KT Media", { body: data.body || "Yeni iş atandı.", icon: "./icon-192.png", data: { url: data.url || "./", job_id: data.job_id || null }, tag: data.tag || "kt-media-job" }));
+  event.waitUntil(self.registration.showNotification(data.title || "KT Media", { body: data.body || "Yeni iş atandı.", icon: "./icon-192.png?v=2.4.0", data: { url: data.url || "./", job_id: data.job_id || null }, tag: data.tag || "kt-media-job" }));
 });
 self.addEventListener("notificationclick", event => {
   event.notification.close();
